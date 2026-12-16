@@ -10,6 +10,7 @@
 #include "ConfigModel.h"
 #include "ConfigStore.h"
 #include "GifPlayer.h"
+#include "ObdLink.h"
 #include "PersonalityEngine.h"
 #include "SensorHub.h"
 
@@ -18,16 +19,21 @@ public:
     using ProgressCallback = void (*)(const char* title, int progressPct, const char* subtitle);
 
     void begin(DottieConfig& cfg, ConfigStore& store, SensorHub& sensors, BuzzerAudio& buzzer,
-               GifPlayer& gifPlayer);
+               GifPlayer& gifPlayer, ObdLink* obdLink = nullptr);
     void setProgressCallback(ProgressCallback cb);
     void handleClient();
     void setRuntimeState(const PersonalityOutput& p, bool isNight, uint32_t fps, bool screenOff = false);
+    void setObdRuntimeState(const ObdSnapshot& obd);
     bool consumeActivity();
     bool consumeSimReset();
 
 private:
     void handleRoot();
     void handleGetStatus();
+    void handleGetObd();
+    void handlePostObdClear();
+    void handlePostObdScan();
+    void handlePostObdReconnect();
     void handleGetConfig();
     void handlePostConfig();
     void handleCalibrate();
@@ -63,8 +69,10 @@ private:
     SensorHub* sensors_ = nullptr;
     BuzzerAudio* buzzer_ = nullptr;
     GifPlayer* gifPlayer_ = nullptr;
+    ObdLink* obdLink_ = nullptr;
 
     PersonalityOutput runtimePersonality_{};
+    ObdSnapshot runtimeObd_{};
     bool runtimeIsNight_ = false;
     uint32_t runtimeFps_ = 0;
     bool runtimeScreenOff_ = false;

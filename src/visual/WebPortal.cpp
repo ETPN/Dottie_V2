@@ -17,6 +17,7 @@
 #include "AppVersion.h"
 #include "GifSlot.h"
 #include "OtaManifest.h"
+#include "PidCatalog.h"
 #include "RootCaBundle.h"
 #include "WebUiHtml.h"
 
@@ -262,12 +263,13 @@ void writePackRev(fs::FS* fs, const char* packId, const char* rev) {
 }  // namespace
 
 void WebPortal::begin(DottieConfig& cfg, ConfigStore& store, SensorHub& sensors, BuzzerAudio& buzzer,
-                      GifPlayer& gifPlayer) {
+                      GifPlayer& gifPlayer, ObdLink* obdLink) {
     cfg_ = &cfg;
     store_ = &store;
     sensors_ = &sensors;
     buzzer_ = &buzzer;
     gifPlayer_ = &gifPlayer;
+    obdLink_ = obdLink;
 
     WiFi.persistent(false);
     WiFi.setAutoReconnect(true);
@@ -302,6 +304,10 @@ void WebPortal::begin(DottieConfig& cfg, ConfigStore& store, SensorHub& sensors,
 
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/api/status", HTTP_GET, [this]() { handleGetStatus(); });
+    server_.on("/api/obd", HTTP_GET, [this]() { handleGetObd(); });
+    server_.on("/api/obd/clear", HTTP_POST, [this]() { handlePostObdClear(); });
+    server_.on("/api/obd/scan", HTTP_POST, [this]() { handlePostObdScan(); });
+    server_.on("/api/obd/reconnect", HTTP_POST, [this]() { handlePostObdReconnect(); });
     server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
     server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
     server_.on("/api/calibrate", HTTP_POST, [this]() { handleCalibrate(); });
@@ -541,6 +547,10 @@ void WebPortal::handleGetConfig() {
     doc["speedoShowFace"] = cfg_->speedoShowFace;
     doc["highwayThresholdKmh"] = cfg_->highwayThresholdKmh;
     doc["buzzerEnabled"] = cfg_->buzzerEnabled;
+    doc["wantedPid"] = cfg_->wantedPid;
+    doc["btName"] = cfg_->btName;
+    doc["btMac"] = cfg_->btMac;
+    doc["btPin"] = cfg_->btPin;
 
     String out;
     out.reserve(1024);
@@ -679,6 +689,19 @@ void WebPortal::handlePostConfig() {
         next.buzzerEnabled = doc["buzzerEnabled"].as<bool>();
     }
 
+    if (!doc["wantedPid"].isNull()) {
+        next.wantedPid = doc["wantedPid"].as<uint8_t>();
+    }
+    if (!doc["btName"].isNull()) {
+        copyJsonString(doc["btName"], next.btName, sizeof(next.btName));
+    }
+    if (!doc["btMac"].isNull()) {
+        copyJsonString(doc["btMac"], next.btMac, sizeof(next.btMac));
+    }
+    if (!doc["btPin"].isNull()) {
+        copyJsonString(doc["btPin"], next.btPin, sizeof(next.btPin));
+    }
+
     sanitizeConfig(next);
     if (!store_->save(next)) {
         sendJson(500, "{\"ok\":false,\"error\":\"Failed to persist configuration\"}");
@@ -693,6 +716,9 @@ void WebPortal::handlePostConfig() {
                             (!doc["staPass"].isNull() && next.staSsid[0] != '\0') ||
                             (staConfigSent && staNeedsConnect);
     *cfg_ = next;
+    if (obdLink_ != nullptr) {
+        obdLink_->queueConfig(*cfg_);
+    }
 
     if (apChanged) {
         staReconnectPending_ = false;
@@ -834,6 +860,30 @@ void WebPortal::handleSimulate() {
             kmh = doc["speedMph"].as<float>() * 1.60934f;
         }
         sim.setSpeedKmh(kmh, nowMs);
+    } else if (std::strcmp(action, "obdPid") == 0) {
+        const uint8_t pid = doc["pid"] | cfg_->wantedPid;
+        const float val = doc["val"] | 90.0f;
+        cfg_->wantedPid = pid;
+        sanitizeConfig(*cfg_);
+        store_->save(*cfg_);
+        sim.setObdPid(cfg_->wantedPid, val, nowMs);
+    } else if (std::strcmp(action, "obdDtc") == 0) {
+        const char* preset = doc["preset"] | "p0174";
+        if (std::strcmp(preset, "clear") == 0) {
+            sim.clearObdDtcs();
+        } else if (std::strcmp(preset, "multi") == 0) {
+            ObdDtcEntry list[2]{};
+            std::strcpy(list[0].code, "P0174"); list[0].status = 'C';
+            std::strcpy(list[0].desc, "System Too Lean (Bank 2)");
+            std::strcpy(list[1].code, "P0300"); list[1].status = 'P';
+            std::strcpy(list[1].desc, "Random/Multiple Cylinder Misfire Detected");
+            sim.setObdDtcs(list, 2, true);
+        } else {
+            ObdDtcEntry e{};
+            std::strcpy(e.code, "P0174"); e.status = 'C';
+            std::strcpy(e.desc, "System Too Lean (Bank 2)");
+            sim.setObdDtcs(&e, 1, true);
+        }
     } else if (std::strcmp(action, "clear") == 0) {
         sim.clear();
         simResetFlag_ = true;
@@ -2177,6 +2227,85 @@ const char* WebPortal::stateName(ReactionState state) {
         case ReactionState::Scared:          return "Scared";
         case ReactionState::ChimeParked:     return "Chime (Parked)";
         case ReactionState::ChimeDriving:    return "Chime (Alert)";
+        case ReactionState::ObdAlert:        return "OBD Alert";
         default:                             return "Idle";
     }
+}
+
+void WebPortal::setObdRuntimeState(const ObdSnapshot& obd) {
+    runtimeObd_ = obd;
+}
+
+void WebPortal::handleGetObd() {
+    JsonDocument doc;
+    doc["linkAlive"] = runtimeObd_.linkAlive;
+    doc["bt"] = runtimeObd_.btState;
+    doc["elm"] = runtimeObd_.elmState;
+    doc["proto"] = runtimeObd_.proto;
+    doc["mac"] = runtimeObd_.mac;
+    doc["err"] = runtimeObd_.lastError;
+    doc["wantedPid"] = cfg_->wantedPid;
+
+    const bool imperial = (cfg_->speedUnit == SpeedUnit::Mph);
+    const PidMeta* meta = PidCatalog::findById(cfg_->wantedPid);
+    doc["wantedName"] = meta ? meta->shortName : "PID";
+    doc["wantedVal"] = meta ? PidCatalog::toDisplayValue(meta->id, runtimeObd_.wantedValSi, imperial) : 0.0f;
+    doc["wantedUnit"] = PidCatalog::unitLabel(cfg_->wantedPid, imperial);
+    doc["wantedValid"] = runtimeObd_.wantedValid;
+    doc["sup"] = runtimeObd_.supportedMask;
+    doc["mil"] = runtimeObd_.milOn;
+    doc["dtcTotal"] = runtimeObd_.dtcTotal;
+    doc["simActive"] = runtimeObd_.simActive;
+
+    JsonArray arr = doc["dtcs"].to<JsonArray>();
+    for (uint8_t i = 0; i < runtimeObd_.dtcCount && i < ObdDtcMsg::kMaxDtcs; ++i) {
+        JsonObject o = arr.add<JsonObject>();
+        o["code"] = runtimeObd_.dtcs[i].code;
+        char st[2] = {runtimeObd_.dtcs[i].status, '\0'};
+        o["status"] = st;
+        o["desc"] = runtimeObd_.dtcs[i].desc;
+    }
+
+    String out;
+    out.reserve(1024);
+    serializeJson(doc, out);
+    sendJson(200, out);
+}
+
+void WebPortal::handlePostObdClear() {
+    activityFlag_ = true;
+    if (!isAllowedMutationRequest(false)) return;
+    if (runtimeObd_.simActive) {
+        sensors_->simulator().clearObdDtcs();
+        sendJson(200, "{\"ok\":true,\"sim\":true}");
+        return;
+    }
+    if (obdLink_ == nullptr || !runtimeObd_.linkAlive) {
+        sendJson(409, "{\"ok\":false,\"error\":\"OBD bridge not connected\"}");
+        return;
+    }
+    obdLink_->queueCommand("clear_dtc");
+    sendJson(200, "{\"ok\":true}");
+}
+
+void WebPortal::handlePostObdScan() {
+    activityFlag_ = true;
+    if (!isAllowedMutationRequest(false)) return;
+    if (obdLink_ == nullptr || !runtimeObd_.linkAlive) {
+        sendJson(409, "{\"ok\":false,\"error\":\"OBD bridge not connected\"}");
+        return;
+    }
+    obdLink_->queueCommand("scan_dtc");
+    sendJson(200, "{\"ok\":true}");
+}
+
+void WebPortal::handlePostObdReconnect() {
+    activityFlag_ = true;
+    if (!isAllowedMutationRequest(false)) return;
+    if (obdLink_ == nullptr || !runtimeObd_.linkAlive) {
+        sendJson(409, "{\"ok\":false,\"error\":\"OBD bridge not connected\"}");
+        return;
+    }
+    obdLink_->queueCommand("reconnect_bt");
+    sendJson(200, "{\"ok\":true}");
 }

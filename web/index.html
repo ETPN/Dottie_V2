@@ -120,6 +120,7 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
 
   <div class="tabs">
     <div class="tab active" id="tabDash" onclick="showTab('dash',this)">Live</div>
+    <div class="tab" id="tabObd" onclick="showTab('obd',this);pollObd()">OBD2</div>
     <div class="tab" id="tabFaces" onclick="showTab('faces',this);loadGifs()">Faces</div>
     <div class="tab" id="tabSim" onclick="showTab('sim',this)">Test</div>
     <div class="tab" id="tabCfg" onclick="showTab('cfg',this)">Settings</div>
@@ -134,7 +135,8 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
       <div class="btn-grid">
         <div class="seg">
           <button type="button" id="segMode0" class="active" onclick="setMode(0)">Companion</button>
-          <button type="button" id="segMode1" onclick="setMode(1)">Speedo</button>
+          <button type="button" id="segMode1" onclick="setMode(1)">PID</button>
+          <button type="button" id="segMode2" onclick="setMode(2)">DTCs</button>
         </div>
         <div class="seg">
           <button type="button" id="segDay" class="active" onclick="setNight(false)">Day</button>
@@ -208,6 +210,80 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
     </div>
     <div class="hw-row"><span class="sub">Internet Wi-Fi</span><span id="staInfo" class="sub" style="color:var(--text)">AP only</span></div>
     <div class="hw-row"><span class="sub">Performance</span><span id="sysInfo" class="sub" style="color:var(--text)">--</span></div>
+  </div>
+</div>
+
+<div id="obd" class="panel">
+  <div class="card">
+    <h2>OBD2 Bridge Status</h2>
+    <div class="hw-row"><span class="sub">UART Link</span><span class="badge" id="obdUart">Offline</span></div>
+    <div class="hw-row"><span class="sub">Bluetooth ELM327</span><span class="badge" id="obdBt">off</span></div>
+    <div class="hw-row"><span class="sub">ELM327 State</span><span class="badge" id="obdElm">idle</span></div>
+    <div class="hw-row"><span class="sub">Vehicle Protocol</span><span id="obdProto" class="sub" style="color:var(--text)">--</span></div>
+    <div class="btn-grid" style="margin-top:8px">
+      <button type="button" class="sm" onclick="reconnectBt()">Reconnect BT</button>
+      <button type="button" class="sm primary" onclick="scanDtcs()">Scan DTCs</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Wanted Live PID</h2>
+    <div class="row" style="margin-bottom:8px">
+      <span class="sub">Live Readout</span>
+      <b id="obdLiveReadout" style="font-size:1.15rem;color:var(--accent)">--</b>
+    </div>
+    <div class="field">
+      <div class="field-head"><span>Select Active PID (1 at a time)</span></div>
+      <select id="obdPidSel" onchange="patchConfig({wantedPid:Number(this.value)}, 'Wanted PID updated');setTimeout(pollObd,300)">
+        <option value="12">0x0C Engine RPM</option>
+        <option value="13">0x0D Vehicle Speed</option>
+        <option value="5">0x05 Coolant Temp</option>
+        <option value="15">0x0F Intake Air Temp</option>
+        <option value="17">0x11 Throttle Position</option>
+        <option value="4">0x04 Engine Load</option>
+        <option value="11">0x0B Intake MAP</option>
+        <option value="14">0x0E Timing Advance</option>
+        <option value="16">0x10 MAF Air Flow</option>
+        <option value="47">0x2F Fuel Level</option>
+        <option value="66">0x42 Control Module Voltage</option>
+        <option value="6">0x06 STFT Bank 1</option>
+        <option value="7">0x07 LTFT Bank 1</option>
+        <option value="8">0x08 STFT Bank 2</option>
+        <option value="9">0x09 LTFT Bank 2</option>
+        <option value="70">0x46 Ambient Air Temp</option>
+        <option value="254">0xFE Adapter Voltage (ATRV)</option>
+      </select>
+    </div>
+    <div class="field">
+      <div class="field-head"><span>Display Units</span></div>
+      <div class="seg">
+        <button type="button" id="segObdUnit0" class="active" onclick="setUnit(0)">Imperial (&deg;F / MPH / PSI)</button>
+        <button type="button" id="segObdUnit1" onclick="setUnit(1)">Metric (&deg;C / KM/H / kPa)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Diagnostic Trouble Codes <span id="obdMilBadge" class="badge" style="float:right">MIL Off</span></h2>
+    <div id="obdDtcList" class="sub" style="margin:8px 0">No active or pending DTCs.</div>
+    <button type="button" class="warn" style="width:100%" onclick="clearDtcs()">Clear DTCs (Mode 04)</button>
+  </div>
+
+  <div class="card">
+    <h2>Bluetooth ELM327 Target</h2>
+    <div class="field">
+      <div class="field-head"><span>Device Name</span></div>
+      <input type="text" id="obdBtName" maxlength="32" placeholder="OBDII">
+    </div>
+    <div class="field">
+      <div class="field-head"><span>MAC Address (optional)</span></div>
+      <input type="text" id="obdBtMac" maxlength="17" placeholder="00:1D:A5:01:02:03">
+    </div>
+    <div class="field">
+      <div class="field-head"><span>Pairing PIN</span></div>
+      <input type="text" id="obdBtPin" maxlength="8" placeholder="1234">
+    </div>
+    <button type="button" class="primary" style="width:100%" onclick="saveObdBt()">Save BT Settings</button>
   </div>
 </div>
 
@@ -357,6 +433,18 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
       <button type="button" class="sm" onclick="setSimPreset(70)">70</button>
     </div>
     <div class="hint">Tests Speedometer mode, High-Speed eyes, and Driving Chime (&ge;5 MPH).</div>
+  </div>
+
+  <div class="card">
+    <h2>OBD2 Desk Simulator</h2>
+    <div class="btn-grid">
+      <button type="button" class="primary" onclick="simObdPid(5,90)">Coolant 194&deg;F</button>
+      <button type="button" class="primary" onclick="simObdPid(12,3450)">RPM 3450</button>
+      <button type="button" class="warn" onclick="simObdPid(5,110)">Overheat 230&deg;F</button>
+      <button type="button" class="warn" onclick="simObdDtc('p0174')">Inject P0174</button>
+      <button type="button" class="warn" onclick="simObdDtc('multi')">P0174 + P0300</button>
+      <button type="button" onclick="simObdDtc('clear')">Clear Sim DTCs</button>
+    </div>
   </div>
 </div>
 
@@ -634,6 +722,7 @@ function syncUnitUi(u) {
   const isKmh = (Number(u) === 1) ? 1 : 0;
   setSegActive(['segUnit0', 'segUnit1'], isKmh);
   setSegActive(['segCfgUnit0', 'segCfgUnit1'], isKmh);
+  setSegActive(['segObdUnit0', 'segObdUnit1'], isKmh);
   syncSimSpeedUnit();
   const hwyEl = document.getElementById('cHwy');
   if (hwyEl) updateHwyLabel(hwyEl.value);
@@ -683,7 +772,7 @@ async function pollStatus() {
     const simChip = document.getElementById('hdrSimChip');
     if (simChip) simChip.style.display = s.simActive ? 'inline-block' : 'none';
 
-    setSegActive(['segMode0', 'segMode1'], s.mode === 1 ? 1 : 0);
+    setSegActive(['segMode0', 'segMode1', 'segMode2'], s.mode || 0);
     setSegActive(['segDay', 'segNight'], s.isNight ? 1 : 0);
     const autoGps = document.getElementById('lblAutoGps');
     if (autoGps) autoGps.style.display = (s.dimMode === 1) ? 'inline' : 'none';
@@ -813,6 +902,14 @@ async function loadConfig() {
     cHwy.value = curCfg.highwayThresholdKmh;
     syncUnitUi(curCfg.speedUnit);
     cBuz.checked = !!curCfg.buzzerEnabled;
+    const pidSel = document.getElementById('obdPidSel');
+    if (pidSel && curCfg.wantedPid != null) pidSel.value = String(curCfg.wantedPid);
+    const btN = document.getElementById('obdBtName');
+    const btM = document.getElementById('obdBtMac');
+    const btP = document.getElementById('obdBtPin');
+    if (btN) btN.value = curCfg.btName || 'OBDII';
+    if (btM) btM.value = curCfg.btMac || '';
+    if (btP) btP.value = curCfg.btPin || '1234';
 
     if (!dirtyWifi) {
       cApOpen.checked = !curCfg.apHasPass;
@@ -1554,11 +1651,117 @@ async function deleteGif(slot) {
   }
 }
 
+function isPidInMask(supHex, pid) {
+  if (pid === 254) return true;
+  if (!supHex || pid <= 0 || pid > 96) return false;
+  const bit = pid - 1;
+  const nibIdx = Math.floor(bit / 4);
+  if (nibIdx >= supHex.length) return false;
+  const nib = parseInt(supHex[nibIdx], 16);
+  if (isNaN(nib)) return false;
+  return (nib & (1 << (3 - (bit % 4)))) !== 0;
+}
+
+async function pollObd() {
+  if (uploading || netBusy) return;
+  try {
+    const r = await fetch('/api/obd');
+    if (!r.ok) return;
+    const o = await r.json();
+    const uEl = document.getElementById('obdUart');
+    if (uEl) {
+      uEl.textContent = o.linkAlive ? (o.simActive ? 'Simulated' : 'Online') : 'Offline';
+      uEl.className = 'badge ' + (o.linkAlive ? 'on' : '');
+    }
+    const btEl = document.getElementById('obdBt');
+    if (btEl) { btEl.textContent = o.bt || 'off'; btEl.className = 'badge ' + (o.bt === 'up' ? 'on' : ''); }
+    const elmEl = document.getElementById('obdElm');
+    if (elmEl) { elmEl.textContent = o.elm || 'idle'; elmEl.className = 'badge ' + (o.elm === 'ready' ? 'on' : ''); }
+    const pEl = document.getElementById('obdProto');
+    if (pEl) pEl.textContent = o.proto || '--';
+    const rEl = document.getElementById('obdLiveReadout');
+    if (rEl) {
+      rEl.textContent = o.wantedValid ? (o.wantedName + ': ' + Number(o.wantedVal).toFixed(1) + ' ' + (o.wantedUnit || '')) : (o.wantedName + ': --');
+    }
+    const sel = document.getElementById('obdPidSel');
+    if (sel && o.sup) {
+      Array.from(sel.options).forEach(opt => {
+        const pid = Number(opt.value);
+        const base = opt.textContent.replace(/ \[(OK|N\/A)\]$/, '');
+        opt.textContent = base + (isPidInMask(o.sup, pid) ? ' [OK]' : ' [N/A]');
+      });
+    }
+    const milEl = document.getElementById('obdMilBadge');
+    if (milEl) { milEl.textContent = o.mil ? 'MIL ON' : 'MIL Off'; milEl.className = 'badge ' + (o.mil ? 'warn' : ''); }
+    const listEl = document.getElementById('obdDtcList');
+    if (listEl) {
+      if (!o.dtcs || o.dtcs.length === 0) {
+        listEl.innerHTML = 'No active or pending DTCs.';
+      } else {
+        listEl.innerHTML = o.dtcs.map(d =>
+          '<div class="hw-row"><span><b>' + d.code + '</b> <span class="badge ' + (d.status === 'P' ? 'warn' : 'on') + '">' +
+          (d.status === 'P' ? 'PENDING' : 'CONFIRMED') + '</span></span><span class="sub" style="color:var(--text);text-align:right;max-width:60%">' +
+          d.desc + '</span></div>'
+        ).join('');
+      }
+    }
+  } catch (e) {}
+}
+
+async function clearDtcs() {
+  if (!confirm('Clear all confirmed & pending DTCs (Mode 04)?')) return;
+  try {
+    const r = await fetch('/api/obd/clear', {method: 'POST'});
+    const j = await r.json();
+    toast(j.ok ? 'DTC clear sent' : (j.error || 'Clear failed'));
+    setTimeout(pollObd, 600);
+  } catch (e) { toast('Clear failed'); }
+}
+
+async function scanDtcs() {
+  try {
+    const r = await fetch('/api/obd/scan', {method: 'POST'});
+    const j = await r.json();
+    toast(j.ok ? 'Scanning DTCs...' : (j.error || 'Scan failed'));
+    setTimeout(pollObd, 600);
+  } catch (e) { toast('Scan failed'); }
+}
+
+async function reconnectBt() {
+  try {
+    const r = await fetch('/api/obd/reconnect', {method: 'POST'});
+    const j = await r.json();
+    toast(j.ok ? 'Reconnecting BT...' : (j.error || 'Failed'));
+    setTimeout(pollObd, 800);
+  } catch (e) { toast('Reconnect failed'); }
+}
+
+function saveObdBt() {
+  patchConfig({
+    btName: document.getElementById('obdBtName').value.trim() || 'OBDII',
+    btMac: document.getElementById('obdBtMac').value.trim(),
+    btPin: document.getElementById('obdBtPin').value.trim() || '1234'
+  }, 'Saved BT target');
+}
+
+async function simObdPid(pid, val) {
+  await fetch('/api/simulate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'obdPid', pid, val})});
+  toast('Sim PID ' + pid);
+}
+
+async function simObdDtc(preset) {
+  await fetch('/api/simulate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'obdDtc', preset})});
+  toast('Sim DTC: ' + preset);
+}
+
 async function initApp() {
   const ok = await loadConfig();
   if (!ok) setTimeout(loadConfig, 1500);
   pollStatus();
-  setInterval(pollStatus, 400);
+  setInterval(() => {
+    pollStatus();
+    if (document.getElementById('obd').classList.contains('active')) pollObd();
+  }, 400);
 }
 initApp();
 </script>
