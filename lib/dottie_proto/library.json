@@ -1,0 +1,5 @@
+{
+  "name": "dottie_proto",
+  "version": "1.0.0",
+  "description": "Shared UART NDJSON protocol, CRC-16, and Mode 01 PID catalog for Dottie v2"
+}
