@@ -7,8 +7,20 @@ constexpr uint32_t kMultiClickWindowMs = 380u;
 }
 
 void ButtonController::reset(bool modePressed, bool auxPressed, uint32_t nowMs) {
-    mode_ = SinglePinState{modePressed, modePressed, nowMs, nowMs, modePressed};
-    aux_ = SinglePinState{auxPressed, auxPressed, nowMs, nowMs, auxPressed};
+    mode_ = SinglePinState{};
+    mode_.lastRaw = modePressed;
+    mode_.stable = modePressed;
+    mode_.lastDebounceMs = nowMs;
+    mode_.pressStartMs = nowMs;
+    mode_.longFired = modePressed;
+
+    aux_ = SinglePinState{};
+    aux_.lastRaw = auxPressed;
+    aux_.stable = auxPressed;
+    aux_.lastDebounceMs = nowMs;
+    aux_.pressStartMs = nowMs;
+    aux_.longFired = auxPressed;
+
     clickCount_ = 0;
     lastReleaseMs_ = nowMs;
 }

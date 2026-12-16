@@ -5,6 +5,12 @@
 namespace Pins {
 
 #ifndef DOTTIE_BOARD_S3_185
+// platformio.ini defines TFT_* pin macros for TFT_eSPI; undefine them before Pins::TFT_*
+#undef TFT_SCLK
+#undef TFT_MOSI
+#undef TFT_CS
+#undef TFT_DC
+#undef TFT_RST
 // 1.28" 240x240 GC9A01 Display (4-wire VSPI)
 constexpr uint8_t TFT_SCK  = 18;
 constexpr uint8_t TFT_MOSI = 23;

@@ -4,18 +4,12 @@
 #include <cstdint>
 
 #include "BeatDetector.h"
+#include "ButtonController.h"
 #include "ChimeDetector.h"
 #include "ConfigModel.h"
 #include "ImuFilter.h"
 #include "SensorSnapshot.h"
 #include "SimulatorOverride.h"
-
-enum class ButtonAction : uint8_t {
-    None = 0,
-    ShortPress,
-    LongPress,
-    DoublePress
-};
 
 class SensorHub {
 public:
@@ -79,12 +73,5 @@ private:
     int s3MicPort_ = 1;
 #endif
 
-    // Button debounce & multi-action state
-    bool lastRawPressed_ = false;
-    bool stablePressed_ = false;
-    uint32_t lastDebounceMs_ = 0;
-    uint32_t pressStartMs_ = 0;
-    uint32_t lastReleaseMs_ = 0;
-    bool longPressFired_ = false;
-    bool pendingSingleClick_ = false;
+    ButtonController buttonCtrl_{};
 };

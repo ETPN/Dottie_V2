@@ -1,6 +1,6 @@
 #ifndef DOTTIE_NATIVE_TEST
 
-#include "GifPlayer.h"
+#include "../../include/visual/GifPlayer.h"
 
 #include <LittleFS.h>
 #ifndef DOTTIE_BOARD_S3_185

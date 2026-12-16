@@ -16,6 +16,11 @@ struct DisplayGeometry {
         const int16_t minDim = (w < h) ? w : h;
         const bool round = (w == h);
         const int16_t margin = static_cast<int16_t>((minDim * 14) / 240);
-        return DisplayGeometry{w, h, round, margin};
+        DisplayGeometry g;
+        g.width = w;
+        g.height = h;
+        g.isRound = round;
+        g.safeMarginPx = margin;
+        return g;
     }
 };

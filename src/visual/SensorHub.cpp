@@ -78,26 +78,28 @@ void SensorHub::begin(const DottieConfig& cfg) {
 #endif
     lastMicMs_ = 0;
 
+#if !defined(DOTTIE_OBD_UART)
     // GPS (UART2)
     Serial2.begin(9600, SERIAL_8N1, Pins::GPS_RX, Pins::GPS_TX);
     gpio_set_pull_mode(static_cast<gpio_num_t>(Pins::GPS_RX), GPIO_PULLUP_ONLY);
     while (Serial2.available() > 0) {
         Serial2.read();
     }
+#endif
     baseSnap_.gpsPresent = false;
     lastGpsPassedChecksums_ = 0;
     lastGpsSentenceMs_ = 0;
     gpsSeenValidSentence_ = false;
 
-    // Mode button
+    // Mode button + optional Aux button
     pinMode(Pins::MODE_BTN, INPUT_PULLUP);
-    const bool pressed = (digitalRead(Pins::MODE_BTN) == LOW);
-    lastRawPressed_ = pressed;
-    stablePressed_ = pressed;
-    lastDebounceMs_ = millis();
-    pressStartMs_ = lastDebounceMs_;
-    longPressFired_ = pressed;
-    pendingSingleClick_ = false;
+    const bool modePressed = (digitalRead(Pins::MODE_BTN) == LOW);
+    bool auxPressed = false;
+    if (Pins::AUX_BTN >= 0) {
+        pinMode(Pins::AUX_BTN, INPUT_PULLUP);
+        auxPressed = (digitalRead(Pins::AUX_BTN) == LOW);
+    }
+    buttonCtrl_.reset(modePressed, auxPressed, millis());
 }
 
 void SensorHub::update(const DottieConfig& cfg, uint32_t nowMs, bool speakerActive) {
@@ -111,7 +113,9 @@ void SensorHub::update(const DottieConfig& cfg, uint32_t nowMs, bool speakerActi
 
     updateImu(cfg, nowMs);
     updateMic(cfg, nowMs, micGated);
+#if !defined(DOTTIE_OBD_UART)
     updateGps(nowMs);
+#endif
 
     snapshot_ = baseSnap_;
     simulator_.apply(snapshot_, nowMs);
@@ -161,41 +165,9 @@ bool SensorHub::calibrateImuNow(DottieConfig& cfg) {
 }
 
 ButtonAction SensorHub::pollButton(uint32_t nowMs) {
-    const bool rawPressed = (digitalRead(Pins::MODE_BTN) == LOW);
-    if (rawPressed != lastRawPressed_) {
-        lastRawPressed_ = rawPressed;
-        lastDebounceMs_ = nowMs;
-    }
-
-    if ((nowMs - lastDebounceMs_) >= kBtnDebounceMs && rawPressed != stablePressed_) {
-        stablePressed_ = rawPressed;
-        if (stablePressed_) {
-            pressStartMs_ = nowMs;
-            longPressFired_ = false;
-        } else {
-            if (!longPressFired_) {
-                if (pendingSingleClick_ && (nowMs - lastReleaseMs_) <= kBtnDoublePressMs) {
-                    pendingSingleClick_ = false;
-                    return ButtonAction::DoublePress;
-                }
-                pendingSingleClick_ = true;
-                lastReleaseMs_ = nowMs;
-            }
-        }
-    }
-
-    if (stablePressed_ && !longPressFired_ && (nowMs - pressStartMs_) >= kBtnLongPressMs) {
-        longPressFired_ = true;
-        pendingSingleClick_ = false;
-        return ButtonAction::LongPress;
-    }
-
-    if (!stablePressed_ && pendingSingleClick_ && (nowMs - lastReleaseMs_) > kBtnDoublePressMs) {
-        pendingSingleClick_ = false;
-        return ButtonAction::ShortPress;
-    }
-
-    return ButtonAction::None;
+    const bool modePressed = (digitalRead(Pins::MODE_BTN) == LOW);
+    const bool auxPressed = (Pins::AUX_BTN >= 0) ? (digitalRead(Pins::AUX_BTN) == LOW) : false;
+    return buttonCtrl_.update(modePressed, auxPressed, nowMs);
 }
 
 SimulatorOverride& SensorHub::simulator() {
