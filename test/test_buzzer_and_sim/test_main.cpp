@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <limits>
 
+#include "AutoSleepTracker.h"
 #include "BuzzerSequencer.h"
+#include "ObdTypes.h"
 #include "ConfigModel.h"
 #include "PersonalityEngine.h"
 #include "SensorSnapshot.h"
@@ -209,6 +211,24 @@ void test_simulator_scared_surprised_chime_dance_seq_and_nan_speed() {
     TEST_ASSERT_FALSE(tiredExpired.simActive);
 }
 
+void test_buzzer_dtc_tones_and_autosleep_wakes_on_obd_speed() {
+    BuzzerSequencer seq;
+    seq.enqueue(SoundEvent::DtcAlert);
+    TEST_ASSERT_TRUE(seq.tick(10, false) > 0u);
+    seq.enqueue(SoundEvent::DtcCleared);
+    TEST_ASSERT_TRUE(seq.isBusy());
+
+    AutoSleepTracker sleep;
+    SensorSnapshot snap{};
+    ObdSnapshot obd{};
+    sleep.reset(0);
+    TEST_ASSERT_TRUE(sleep.update(snap, 2, 120001u, true, true, &obd));
+    obd.linkAlive = true;
+    obd.hasSpd = true;
+    obd.speedKmh = 15.0f;
+    TEST_ASSERT_FALSE(sleep.update(snap, 2, 120100u, true, true, &obd));
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -218,5 +238,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_simulator_drives_personality_states);
     RUN_TEST(test_buzzer_all_sound_events_and_mid_note_mute);
     RUN_TEST(test_simulator_scared_surprised_chime_dance_seq_and_nan_speed);
+    RUN_TEST(test_buzzer_dtc_tones_and_autosleep_wakes_on_obd_speed);
     return UNITY_END();
 }

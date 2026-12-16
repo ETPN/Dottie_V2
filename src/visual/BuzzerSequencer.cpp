@@ -33,6 +33,16 @@ void BuzzerSequencer::enqueue(SoundEvent ev) {
             pushNote(659u, 70u);
             pushNote(988u, 120u);
             break;
+        case SoundEvent::DtcAlert:
+            pushNote(880u, 85u);
+            pushNote(698u, 85u);
+            pushNote(880u, 110u);
+            break;
+        case SoundEvent::DtcCleared:
+            pushNote(523u, 60u);
+            pushNote(659u, 60u);
+            pushNote(1046u, 120u);
+            break;
     }
 }
 

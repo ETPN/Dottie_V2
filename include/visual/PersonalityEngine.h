@@ -4,6 +4,7 @@
 
 #include "BuzzerSequencer.h"
 #include "ConfigModel.h"
+#include "ObdTypes.h"
 #include "SensorSnapshot.h"
 
 enum class ReactionState : uint8_t {
@@ -18,7 +19,8 @@ enum class ReactionState : uint8_t {
     Surprised,
     Scared,
     ChimeParked,
-    ChimeDriving
+    ChimeDriving,
+    ObdAlert
 };
 
 enum class IdleMood : uint8_t {
@@ -53,6 +55,8 @@ struct PersonalityOutput {
 class PersonalityEngine {
 public:
     PersonalityOutput update(const SensorSnapshot& snap, const DottieConfig& cfg, uint32_t nowMs);
+    PersonalityOutput update(const SensorSnapshot& snap, const ObdSnapshot& obd,
+                             const DottieConfig& cfg, uint32_t nowMs);
     void resetReactionHold();
 
 private:

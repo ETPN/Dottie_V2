@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "ConfigModel.h"
+#include "ObdTypes.h"
 #include "PersonalityEngine.h"
 #include "SensorSnapshot.h"
 
@@ -443,6 +444,25 @@ void test_sim_bored_and_tired_states_and_poses() {
     TEST_ASSERT_TRUE(std::fabs(boredOut.pose.eyeOffsetX) > 0.05f);
 }
 
+void test_obd_coolant_overheat_alert_and_obd_high_speed() {
+    PersonalityEngine eng;
+    DottieConfig cfg = makeDefaultConfig();
+    SensorSnapshot snap{};
+    ObdSnapshot obd{};
+    obd.linkAlive = true;
+    obd.hasSpd = true;
+    obd.speedKmh = 110.0f;
+    obd.hasClt = true;
+    obd.coolantC = 90.0f;
+
+    PersonalityOutput out1 = eng.update(snap, obd, cfg, 100);
+    TEST_ASSERT_EQUAL(ReactionState::HighSpeed, out1.state);
+
+    obd.coolantC = 108.0f;
+    PersonalityOutput out2 = eng.update(snap, obd, cfg, 200);
+    TEST_ASSERT_EQUAL(ReactionState::ObdAlert, out2.state);
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -460,5 +480,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_reset_reaction_hold_clears_stationary_and_nan_resilience);
     RUN_TEST(test_sleepy_wakes_directly_to_dancing_and_chime);
     RUN_TEST(test_sim_bored_and_tired_states_and_poses);
+    RUN_TEST(test_obd_coolant_overheat_alert_and_obd_high_speed);
     return UNITY_END();
 }

@@ -141,6 +141,7 @@ FacePose PersonalityEngine::computeTargetPose(ReactionState state, IdleMood mood
         }
 
         case ReactionState::ChimeDriving:
+        case ReactionState::ObdAlert:
             target.eyeOffsetX = 0.0f;
             target.eyeOffsetY = 0.16f;
             target.eyeScaleX = 1.04f;
@@ -350,6 +351,11 @@ void PersonalityEngine::resetReactionHold() {
 }
 
 PersonalityOutput PersonalityEngine::update(const SensorSnapshot& snap, const DottieConfig& cfg, uint32_t nowMs) {
+    return update(snap, ObdSnapshot{}, cfg, nowMs);
+}
+
+PersonalityOutput PersonalityEngine::update(const SensorSnapshot& snap, const ObdSnapshot& obd,
+                                            const DottieConfig& cfg, uint32_t nowMs) {
     float dtSec = 0.05f;
     if (!initialized_) {
         initialized_ = true;
@@ -370,7 +376,10 @@ PersonalityOutput PersonalityEngine::update(const SensorSnapshot& snap, const Do
 
     const float lonG = finiteOrZero(snap.lonG);
     const float latG = finiteOrZero(snap.latG);
-    const float speedKmh = finiteOrZero(snap.speedKmh);
+    const bool hasObdSpeed = obd.linkAlive && obd.hasSpd && std::isfinite(obd.speedKmh);
+    const float speedKmh = hasObdSpeed ? obd.speedKmh : finiteOrZero(snap.speedKmh);
+    const bool speedValid = snap.gpsFix || hasObdSpeed;
+    const bool obdOverheat = obd.linkAlive && obd.hasClt && std::isfinite(obd.coolantC) && (obd.coolantC >= 105.0f);
 
     if (snap.beatDetected) {
         hasBeat_ = true;
@@ -467,7 +476,7 @@ PersonalityOutput PersonalityEngine::update(const SensorSnapshot& snap, const Do
         }
     }
 
-    const bool chimeDriving = (snap.gpsFix && speedKmh >= 8.0f);
+    const bool chimeDriving = (speedValid && speedKmh >= 8.0f);
     if (chimeTrigger) {
         surprisedHoldActive_ = false;
         chimeHoldActive_ = true;
@@ -477,9 +486,9 @@ PersonalityOutput PersonalityEngine::update(const SensorSnapshot& snap, const Do
         chimeHoldActive_ = false;
     }
 
-    const bool isMoving = snap.gpsFix && speedKmh >= 2.0f;
+    const bool isMoving = speedValid && speedKmh >= 2.0f;
     const bool isDancing = cfg.danceEnabled && snap.musicActive;
-    if (holdActive_ || surprisedHoldActive_ || chimeHoldActive_ || isMoving || isDancing) {
+    if (holdActive_ || surprisedHoldActive_ || chimeHoldActive_ || obdOverheat || isMoving || isDancing) {
         stationarySinceMs_ = nowMs;
         sleepyLatched_ = false;
     } else if (static_cast<uint32_t>(nowMs - stationarySinceMs_) >= kSleepyIdleMs) {
@@ -488,13 +497,15 @@ PersonalityOutput PersonalityEngine::update(const SensorSnapshot& snap, const Do
 
     if (holdActive_) {
         activeState = heldState_;
+    } else if (obdOverheat) {
+        activeState = ReactionState::ObdAlert;
     } else if (chimeHoldActive_) {
         activeState = chimeHoldState_;
     } else if (surprisedHoldActive_) {
         activeState = ReactionState::Surprised;
     } else if (isDancing) {
         activeState = ReactionState::Dancing;
-    } else if (snap.gpsFix && speedKmh >= highwayThresh) {
+    } else if (speedValid && speedKmh >= highwayThresh) {
         activeState = ReactionState::HighSpeed;
     } else if (sleepyLatched_ || snap.simTired) {
         activeState = ReactionState::Sleepy;

@@ -9,7 +9,9 @@ enum class SoundEvent : uint8_t {
     HardBrake,
     HardAccel,
     ModeClick,
-    CalibrateOk
+    CalibrateOk,
+    DtcAlert,
+    DtcCleared
 };
 
 class BuzzerSequencer {
