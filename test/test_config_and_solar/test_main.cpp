@@ -18,7 +18,7 @@ void tearDown() {}
 void test_default_config_values() {
     DottieConfig cfg = makeDefaultConfig();
 
-    TEST_ASSERT_EQUAL_STRING("Dottie", cfg.apSsid);
+    TEST_ASSERT_EQUAL_STRING("Dottie-V2", cfg.apSsid);
     TEST_ASSERT_EQUAL_STRING("", cfg.apPass);
     TEST_ASSERT_EQUAL_STRING("", cfg.staSsid);
     TEST_ASSERT_EQUAL_STRING("", cfg.staPass);
@@ -93,7 +93,7 @@ void test_sanitize_clamps_unsafe_values() {
     TEST_ASSERT_TRUE(cfg.cornerThresholdG >= 0.15f && cfg.cornerThresholdG <= 2.5f);
     TEST_ASSERT_TRUE(cfg.rotation <= 3);
     TEST_ASSERT_EQUAL_UINT16(60, cfg.autoOffMinutes);
-    TEST_ASSERT_EQUAL_STRING("Dottie", cfg.apSsid);
+    TEST_ASSERT_EQUAL_STRING("Dottie-V2", cfg.apSsid);
     TEST_ASSERT_EQUAL_CHAR('\0', cfg.staSsid[sizeof(cfg.staSsid) - 1]);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(ThemeId::CyberCyan), static_cast<uint8_t>(cfg.theme));
     TEST_ASSERT_EQUAL_HEX32(0x345678u, cfg.customAccentRgb);

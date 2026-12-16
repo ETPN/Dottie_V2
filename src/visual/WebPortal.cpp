@@ -436,8 +436,11 @@ void WebPortal::reportProgress(const char* title, int pct, const char* detail, b
 
 void WebPortal::restartMdns() {
     MDNS.end();
-    if (MDNS.begin("dottie")) {
+    if (MDNS.begin("dottie-v2")) {
         MDNS.addService("http", "tcp", 80);
+        MDNS.addServiceTxt("http", "tcp", "device", "dottie-v2");
+        MDNS.addServiceTxt("http", "tcp", "fw", AppVersion::kFirmwareVersion);
+        MDNS.addServiceTxt("http", "tcp", "board", AppVersion::kBoardTarget);
     }
 }
 
@@ -505,6 +508,8 @@ void WebPortal::handleGetStatus() {
     doc["staSsid"] = cfg_->staSsid;
     doc["staIp"] = staConnected ? WiFi.localIP().toString() : "";
     doc["apIp"] = WiFi.softAPIP().toString();
+    doc["apSsid"] = cfg_->apSsid;
+    doc["mdnsHost"] = "dottie-v2";
     doc["freeHeap"] = ESP.getFreeHeap();
 
     String out;

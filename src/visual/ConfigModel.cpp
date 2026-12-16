@@ -39,7 +39,7 @@ float finiteOrDefault(float value, float fallback) {
 
 DottieConfig makeDefaultConfig() {
     DottieConfig cfg{};
-    copyStringSafe(cfg.apSsid, sizeof(cfg.apSsid), "Dottie");
+    copyStringSafe(cfg.apSsid, sizeof(cfg.apSsid), "Dottie-V2");
     cfg.apPass[0] = '\0';
     cfg.staSsid[0] = '\0';
     cfg.staPass[0] = '\0';
@@ -98,7 +98,7 @@ void sanitizeConfig(DottieConfig& cfg) {
     cfg.otaCheckUrl[sizeof(cfg.otaCheckUrl) - 1] = '\0';
 
     if (cfg.apSsid[0] == '\0') {
-        copyStringSafe(cfg.apSsid, sizeof(cfg.apSsid), "Dottie");
+        copyStringSafe(cfg.apSsid, sizeof(cfg.apSsid), "Dottie-V2");
     }
 
     if (static_cast<uint8_t>(cfg.mode) > static_cast<uint8_t>(DisplayMode::DtcViewer)) {

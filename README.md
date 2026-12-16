@@ -40,5 +40,10 @@ python -m platformio run -e visual_esp32s3_185 -t upload
 python -m platformio run -e obd_esp32dev -t upload
 ```
 
+## Connect & Setup (ShoddyHub App or Web Browser)
+
+- **ShoddyHub Android App:** Open **ShoddyHub** and tap the **Dottie V2** preset card to connect directly to the `Dottie-V2` hotspot (`http://192.168.4.1/`) or auto-discover it on your home/hotspot Wi-Fi via mDNS (`http://dottie-v2.local/`).
+- **Web Browser:** Join the `Dottie-V2` Wi-Fi network (open by default; configurable in **Settings**) and open `http://192.168.4.1/`, or `http://dottie-v2.local/` when on the same Wi-Fi LAN.
+
 ## Desk Bench Testing Without a Car
-Join the `Dottie` Wi-Fi network and open `http://192.168.4.1` → **Test** tab → **OBD2 Desk Simulator** to inject live PIDs (`Coolant 194°F`, `RPM 3450`, `Overheat 230°F`) and sample faults (`P0174 — System Too Lean (Bank 2)`, `P0300`), or test the **OBD2** tab's Clear DTCs flow offline.
+Join the `Dottie-V2` Wi-Fi network (or use **ShoddyHub**) and open `http://192.168.4.1` → **Test** tab → **OBD2 Desk Simulator** to inject live PIDs (`Coolant 194°F`, `RPM 3450`, `Sim 28.5 MPG`, `Sim 185 MI Range`, `Overheat 230°F`) and sample faults (`P0174 — System Too Lean (Bank 2)`, `P0300`), or test the **OBD2** tab's Clear DTCs flow offline.

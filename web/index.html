@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dottie Gauge</title>
+<title>Dottie V2 Gauge</title>
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--card2:#0e131c;--border:#232c3d;--text:#e6edf7;--muted:#8896ab;--accent:#00e5ff;--warn:#ffd166;--danger:#ff4d6d;--ok:#2ce69b}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -108,7 +108,7 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
     <div class="brand">
       <div class="dot"></div>
       <div>
-        <h1>Dottie</h1>
+        <h1>Dottie V2</h1>
         <div class="sub" id="hdrMood">Idle &bull; Happy</div>
       </div>
     </div>
@@ -278,7 +278,7 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
   <div class="card">
     <h2>Diagnostic Trouble Codes <span id="obdMilBadge" class="badge" style="float:right">MIL Off</span></h2>
     <div id="obdDtcList" class="sub" style="margin:8px 0">No active or pending DTCs.</div>
-    <button type="button" class="warn" style="width:100%" onclick="clearDtcs()">Clear DTCs (Mode 04)</button>
+    <button type="button" id="btnClearDtc" class="warn" style="width:100%" onclick="clearDtcs()">Clear DTCs (Mode 04)</button>
   </div>
 
   <div class="card">
@@ -606,7 +606,7 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
 
       <div class="sub-box">
         <div class="sub-title"><span>Dottie's Own Wi-Fi (AP Security)</span></div>
-        <div class="hint" style="margin:0 0 6px">Direct phone connection at <code>192.168.4.1</code>. Changing this reboots Dottie.</div>
+        <div class="hint" style="margin:0 0 6px">Direct phone / ShoddyHub App connection at <code>192.168.4.1</code> or <code>dottie-v2.local</code>. Changing this reboots Dottie.</div>
         <div class="sw-row">
           <label for="cApOpen">Keep Dottie Wi-Fi Open (No Password)</label>
           <label class="sw"><input type="checkbox" id="cApOpen" onchange="onApOpenToggle(this)"><span class="sw-sl"></span></label>
@@ -624,7 +624,7 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
     <summary><span>Firmware Update (OTA)</span><span class="sum-right"><span class="badge on" id="otaCurVer">--</span></span></summary>
     <div class="acc-body">
       <div class="sub-box">
-        <div class="sub-title"><span>GitHub Releases (ETPN/Dottie)</span></div>
+        <div class="sub-title"><span>GitHub Releases (ETPN/Dottie_V2)</span></div>
         <button type="button" id="btnCheckOta" class="primary" style="width:100%" onclick="checkOta()">Check GitHub Updates</button>
         <div class="hint" id="otaCheckMsg" style="margin-top:8px">Checks latest release using Internet Wi-Fi.</div>
         <div id="otaWifiHint" class="row" style="display:none;margin-top:6px">
@@ -650,7 +650,7 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
       <div class="sub-box">
         <div class="sub-title"><span>OTA Manifest URL</span></div>
         <div class="row">
-          <input type="text" id="cOtaUrl" maxlength="128" placeholder="https://github.com/ETPN/Dottie/..." oninput="dirtyOta=true" style="flex:1">
+          <input type="text" id="cOtaUrl" maxlength="128" placeholder="https://github.com/ETPN/Dottie_V2/..." oninput="dirtyOta=true" style="flex:1">
           <button type="button" class="sm" onclick="saveOtaUrl()">Save</button>
         </div>
       </div>
@@ -1738,8 +1738,33 @@ async function pollObd() {
   } catch (e) {}
 }
 
+let clearDtcArmed = false;
+let clearDtcTm = null;
+
 async function clearDtcs() {
-  if (!confirm('Clear all confirmed & pending DTCs (Mode 04)?')) return;
+  const btn = document.getElementById('btnClearDtc');
+  if (!clearDtcArmed) {
+    clearDtcArmed = true;
+    if (btn) {
+      btn.textContent = 'Tap Again to Clear DTCs (Mode 04)';
+      btn.className = 'danger';
+    }
+    clearTimeout(clearDtcTm);
+    clearDtcTm = setTimeout(() => {
+      clearDtcArmed = false;
+      if (btn) {
+        btn.textContent = 'Clear DTCs (Mode 04)';
+        btn.className = 'warn';
+      }
+    }, 4000);
+    return;
+  }
+  clearDtcArmed = false;
+  clearTimeout(clearDtcTm);
+  if (btn) {
+    btn.textContent = 'Clear DTCs (Mode 04)';
+    btn.className = 'warn';
+  }
   try {
     const r = await fetch('/api/obd/clear', {method: 'POST'});
     const j = await r.json();
