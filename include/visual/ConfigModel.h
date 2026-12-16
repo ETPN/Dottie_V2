@@ -5,7 +5,8 @@
 
 enum class DisplayMode : uint8_t {
     Companion = 0,
-    Speedometer = 1
+    WantedPid = 1,
+    DtcViewer = 2
 };
 
 enum class DimMode : uint8_t {
@@ -80,6 +81,11 @@ struct DottieConfig {
     bool speedoShowFace;
     float highwayThresholdKmh;
     bool buzzerEnabled;
+
+    uint8_t wantedPid;
+    char btName[33];
+    char btMac[18];
+    char btPin[9];
 };
 
 DottieConfig makeDefaultConfig();

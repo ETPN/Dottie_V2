@@ -118,7 +118,7 @@ FpsMetrics measureSteadyState60(FaceStyle style, ReactionState targetState, uint
         s.micPresent = true;
         s.gpsPresent = true;
         s.gpsFix = true;
-        s.speedKmh = (targetState == ReactionState::HighSpeed || mode == DisplayMode::Speedometer) ? 105.0f : 30.0f;
+        s.speedKmh = (targetState == ReactionState::HighSpeed || mode == DisplayMode::WantedPid) ? 105.0f : 30.0f;
         if (liveGForce) {
             const float ph = static_cast<float>(nowMs % 2000u) / 2000.0f * 6.283185f;
             s.lonG = 0.14f * std::sin(ph);
@@ -278,7 +278,7 @@ void test_custom_gif_packs_procedural_and_anime_hit_60fps() {
 void test_speedometer_mode_hits_60fps_all_styles() {
     const FaceStyle styles[4] = {FaceStyle::Classic, FaceStyle::Anime, FaceStyle::Buddy, FaceStyle::CustomGif};
     for (int s = 0; s < 4; ++s) {
-        const FpsMetrics m = measureSteadyState60(styles[s], ReactionState::HighSpeed, 0u, DisplayMode::Speedometer, 115u, false);
+        const FpsMetrics m = measureSteadyState60(styles[s], ReactionState::HighSpeed, 0u, DisplayMode::WantedPid, 115u, false);
         std::printf("  [FPS] Speedometer style=%d -> esp32dev=%.1f FPS, s3=%.1f FPS (full=%u, smoothArc=%u)\n",
                     s, static_cast<double>(m.esp32devFps), static_cast<double>(m.s3Fps),
                     static_cast<unsigned>(m.fullScreenCount), static_cast<unsigned>(m.smoothArcCount));
@@ -291,7 +291,7 @@ void test_speedometer_mode_hits_60fps_all_styles() {
 
 void test_speedometer_renders_custom_gif_above_speed_and_falls_back_when_missing() {
     DottieConfig cfg = makeDefaultConfig();
-    cfg.mode = DisplayMode::Speedometer;
+    cfg.mode = DisplayMode::WantedPid;
     cfg.faceStyle = FaceStyle::CustomGif;
     std::strncpy(cfg.gifPack, "kitsune_yuzu", sizeof(cfg.gifPack) - 1);
     cfg.gifPack[sizeof(cfg.gifPack) - 1] = '\0';
@@ -375,7 +375,7 @@ void test_speedometer_renders_custom_gif_above_speed_and_falls_back_when_missing
 
 void test_speedometer_hide_face_pure_speedo_mode() {
     DottieConfig cfg = makeDefaultConfig();
-    cfg.mode = DisplayMode::Speedometer;
+    cfg.mode = DisplayMode::WantedPid;
     cfg.faceStyle = FaceStyle::CustomGif;
     std::strncpy(cfg.gifPack, "kitsune_yuzu", sizeof(cfg.gifPack) - 1);
     cfg.gifPack[sizeof(cfg.gifPack) - 1] = '\0';

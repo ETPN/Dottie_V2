@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "ObdTypes.h"
 #include "SensorSnapshot.h"
 
 class SimulatorOverride {
@@ -16,9 +17,13 @@ public:
     void triggerBored(uint32_t nowMs, uint32_t durationMs = 6000);
     void triggerTired(uint32_t nowMs, uint32_t durationMs = 6000);
     void setSpeedKmh(float kmh, uint32_t nowMs, uint32_t durationMs = 10000);
+    void setObdPid(uint8_t pid, float siVal, uint32_t nowMs, uint32_t durationMs = 60000);
+    void setObdDtcs(const ObdDtcEntry* entries, uint8_t count, bool milOn);
+    void clearObdDtcs();
     void clearReactions();
     void clear();
     void apply(SensorSnapshot& snap, uint32_t nowMs) const;
+    void applyObd(ObdSnapshot& obd, uint32_t nowMs) const;
 
 private:
     enum class GMode : uint8_t {
@@ -60,4 +65,15 @@ private:
     bool tiredActive_ = false;
     uint32_t tiredStartMs_ = 0;
     uint32_t tiredDurationMs_ = 0;
+
+    bool obdPidActive_ = false;
+    uint8_t obdPidId_ = 0x0C;
+    float obdPidVal_ = 0.0f;
+    uint32_t obdPidStartMs_ = 0;
+    uint32_t obdPidDurationMs_ = 0;
+
+    bool obdDtcActive_ = false;
+    bool obdMil_ = false;
+    uint8_t obdDtcCount_ = 0;
+    ObdDtcEntry obdDtcs_[ObdDtcMsg::kMaxDtcs]{};
 };

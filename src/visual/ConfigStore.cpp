@@ -66,6 +66,11 @@ bool ConfigStore::load(DottieConfig& cfg) {
     cfg.highwayThresholdKmh = prefs.getFloat("hwyThr", cfg.highwayThresholdKmh);
     cfg.buzzerEnabled = prefs.getBool("buzEn", cfg.buzzerEnabled);
 
+    cfg.wantedPid = prefs.getUChar("wantPid", cfg.wantedPid);
+    copyPrefString(prefs, "btName", cfg.btName, sizeof(cfg.btName));
+    copyPrefString(prefs, "btMac", cfg.btMac, sizeof(cfg.btMac));
+    copyPrefString(prefs, "btPin", cfg.btPin, sizeof(cfg.btPin));
+
     prefs.end();
     sanitizeConfig(cfg);
     return true;
@@ -129,6 +134,11 @@ bool ConfigStore::save(const DottieConfig& cfg) {
     ok &= (prefs.putBool("spdFace", clean.speedoShowFace) > 0u);
     ok &= (prefs.putFloat("hwyThr", clean.highwayThresholdKmh) > 0u);
     ok &= (prefs.putBool("buzEn", clean.buzzerEnabled) > 0u);
+
+    ok &= (prefs.putUChar("wantPid", clean.wantedPid) > 0u);
+    putStr("btName", clean.btName);
+    putStr("btMac", clean.btMac);
+    putStr("btPin", clean.btPin);
 
     prefs.end();
     return ok;

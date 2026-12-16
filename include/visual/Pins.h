@@ -17,9 +17,11 @@ constexpr uint8_t TFT_BLK  = 32;
 constexpr uint8_t I2C_SDA  = 21;
 constexpr uint8_t I2C_SCL  = 22;
 
-// GPS UART2
+// GPS / Wired OBD2 UART2
 constexpr uint8_t GPS_RX   = 16;
 constexpr uint8_t GPS_TX   = 17;
+constexpr uint8_t OBD_RX   = 16;
+constexpr uint8_t OBD_TX   = 17;
 
 // Analog Microphone (ADC1 fallback; never ADC2)
 constexpr uint8_t MIC_ADC  = 34;
@@ -32,8 +34,9 @@ constexpr uint8_t MIC_I2S_SD  = 35;
 // Passive Buzzer (LEDC PWM)
 constexpr uint8_t BUZZER_PWM = 25;
 
-// Mode / Calibration Button (INPUT_PULLUP)
+// Mode / Calibration Button (INPUT_PULLUP) + Optional Aux Button (BOOT GPIO 0)
 constexpr uint8_t MODE_BTN = 14;
+constexpr int8_t  AUX_BTN  = 0;
 
 // MicroSD Card Module (dedicated HSPI; wire VCC to 5V/VIN on 5V-regulated modules like WWZMDiB)
 constexpr uint8_t SD_SCK  = 33;
@@ -66,12 +69,15 @@ constexpr uint8_t SD_MMC_CLK = 14;
 constexpr uint8_t SD_MMC_CMD = 17;
 constexpr uint8_t SD_MMC_D0  = 16;
 
-// Expansion UART GPS Header
+// Expansion UART GPS / Wired OBD2 Header
 constexpr uint8_t GPS_RX   = 44;
 constexpr uint8_t GPS_TX   = 43;
+constexpr uint8_t OBD_RX   = 44;
+constexpr uint8_t OBD_TX   = 43;
 
-// Onboard BOOT Button (INPUT_PULLUP)
+// Onboard BOOT Button (INPUT_PULLUP); AUX_BTN disabled by default on 1.85"
 constexpr uint8_t MODE_BTN = 0;
+constexpr int8_t  AUX_BTN  = -1;
 
 // Audio I2S Bus (shared across V1 PCM5101+MEMS Mic and V2 ES8311+ES7210)
 constexpr uint8_t I2S_BCK    = 48;

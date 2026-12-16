@@ -1,6 +1,7 @@
 #include "SimulatorOverride.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace {
 
@@ -111,6 +112,63 @@ void SimulatorOverride::clear() {
     speedKmh_ = 0.0f;
     speedStartMs_ = 0;
     speedDurationMs_ = 0;
+
+    obdPidActive_ = false;
+    obdDtcActive_ = false;
+    obdDtcCount_ = 0;
+    obdMil_ = false;
+}
+
+void SimulatorOverride::setObdPid(uint8_t pid, float siVal, uint32_t nowMs, uint32_t durationMs) {
+    obdPidActive_ = true;
+    obdPidId_ = pid;
+    obdPidVal_ = std::isfinite(siVal) ? siVal : 0.0f;
+    obdPidStartMs_ = nowMs;
+    obdPidDurationMs_ = durationMs;
+}
+
+void SimulatorOverride::setObdDtcs(const ObdDtcEntry* entries, uint8_t count, bool milOn) {
+    obdDtcActive_ = true;
+    obdMil_ = milOn;
+    obdDtcCount_ = (count < ObdDtcMsg::kMaxDtcs) ? count : ObdDtcMsg::kMaxDtcs;
+    for (uint8_t i = 0; i < obdDtcCount_; ++i) {
+        obdDtcs_[i] = entries[i];
+    }
+}
+
+void SimulatorOverride::clearObdDtcs() {
+    obdDtcActive_ = false;
+    obdMil_ = false;
+    obdDtcCount_ = 0;
+}
+
+void SimulatorOverride::applyObd(ObdSnapshot& obd, uint32_t nowMs) const {
+    bool sim = false;
+    if (isWindowActive(obdPidActive_, obdPidStartMs_, obdPidDurationMs_, nowMs)) {
+        obd.linkAlive = true;
+        std::strcpy(obd.btState, "up");
+        std::strcpy(obd.elmState, "ready");
+        obd.wantedPid = obdPidId_;
+        obd.wantedValSi = obdPidVal_;
+        obd.wantedValid = true;
+        if (obdPidId_ == 0x0C) { obd.hasRpm = true; obd.rpm = obdPidVal_; }
+        if (obdPidId_ == 0x0D) { obd.hasSpd = true; obd.speedKmh = obdPidVal_; }
+        if (obdPidId_ == 0x05) { obd.hasClt = true; obd.coolantC = obdPidVal_; }
+        sim = true;
+    }
+    if (obdDtcActive_) {
+        obd.linkAlive = true;
+        std::strcpy(obd.btState, "up");
+        std::strcpy(obd.elmState, "ready");
+        obd.milOn = obdMil_;
+        obd.dtcCount = obdDtcCount_;
+        obd.dtcTotal = obdDtcCount_;
+        for (uint8_t i = 0; i < obdDtcCount_; ++i) {
+            obd.dtcs[i] = obdDtcs_[i];
+        }
+        sim = true;
+    }
+    obd.simActive = sim;
 }
 
 void SimulatorOverride::apply(SensorSnapshot& snap, uint32_t nowMs) const {

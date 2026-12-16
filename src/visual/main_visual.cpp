@@ -144,7 +144,7 @@ void loop() {
             gBuzzer.play(SoundEvent::ModeClick);
         } else if (btn == ButtonAction::ShortPress) {
             gCfg.mode = (gCfg.mode == DisplayMode::Companion)
-                            ? DisplayMode::Speedometer
+                            ? DisplayMode::WantedPid
                             : DisplayMode::Companion;
             gStore.save(gCfg);
             gBuzzer.play(SoundEvent::ModeClick);

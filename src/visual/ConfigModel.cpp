@@ -1,6 +1,7 @@
 #include "AppVersion.h"
 #include "ConfigModel.h"
 #include "GifSlot.h"
+#include "PidCatalog.h"
 
 #include <cmath>
 #include <cstddef>
@@ -77,6 +78,11 @@ DottieConfig makeDefaultConfig() {
     cfg.highwayThresholdKmh = 96.5f;
     cfg.buzzerEnabled = true;
 
+    cfg.wantedPid = 0x0C;
+    copyStringSafe(cfg.btName, sizeof(cfg.btName), "OBDII");
+    cfg.btMac[0] = '\0';
+    copyStringSafe(cfg.btPin, sizeof(cfg.btPin), "1234");
+
     return cfg;
 }
 
@@ -94,7 +100,7 @@ void sanitizeConfig(DottieConfig& cfg) {
         copyStringSafe(cfg.apSsid, sizeof(cfg.apSsid), "Dottie");
     }
 
-    if (static_cast<uint8_t>(cfg.mode) > static_cast<uint8_t>(DisplayMode::Speedometer)) {
+    if (static_cast<uint8_t>(cfg.mode) > static_cast<uint8_t>(DisplayMode::DtcViewer)) {
         cfg.mode = DisplayMode::Companion;
     }
     if (static_cast<uint8_t>(cfg.dimMode) > static_cast<uint8_t>(DimMode::AutoGps)) {
@@ -145,6 +151,19 @@ void sanitizeConfig(DottieConfig& cfg) {
         cfg.chimeFreqHz = 0u;
     }
     cfg.highwayThresholdKmh = clampFloat(cfg.highwayThresholdKmh, 30.0f, 250.0f, 96.5f);
+
+    if (PidCatalog::findById(cfg.wantedPid) == nullptr) {
+        cfg.wantedPid = 0x0C;
+    }
+    cfg.btName[sizeof(cfg.btName) - 1] = '\0';
+    if (cfg.btName[0] == '\0') {
+        copyStringSafe(cfg.btName, sizeof(cfg.btName), "OBDII");
+    }
+    cfg.btMac[sizeof(cfg.btMac) - 1] = '\0';
+    cfg.btPin[sizeof(cfg.btPin) - 1] = '\0';
+    if (cfg.btPin[0] == '\0') {
+        copyStringSafe(cfg.btPin, sizeof(cfg.btPin), "1234");
+    }
 }
 
 bool parseHexRgb(const char* str, uint32_t& outRgb) {

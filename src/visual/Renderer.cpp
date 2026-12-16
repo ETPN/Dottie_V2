@@ -1446,7 +1446,7 @@ uint32_t computeLayoutSignature(const PersonalityOutput& p, const SensorSnapshot
     const float displaySpeed = std::max(0.0f, useMph ? (snap.speedKmh * 0.621371f) : snap.speedKmh);
     h = fnvHash(h, static_cast<uint32_t>(std::lround(displaySpeed)));
 
-    if (cfg.mode == DisplayMode::Speedometer) {
+    if (cfg.mode == DisplayMode::WantedPid) {
         h = fnvHash(h, cfg.speedoShowFace ? 1u : 0u);
         h = fnvHash(h, (snap.speedKmh >= cfg.highwayThresholdKmh) ? 1u : 0u);
         h = fnvHash(h, static_cast<uint32_t>(std::lround(clampf(snap.latG, -1.0f, 1.0f) * 40.0f)));
@@ -1523,7 +1523,7 @@ DirtyRect Renderer::renderFrame(DottieCanvas& spr, const PersonalityOutput& p, c
     }
     lastGifSpeedPill_ = false;
 
-    if (cfg.mode == DisplayMode::Speedometer && cfg.speedoShowFace && cfg.faceStyle == FaceStyle::CustomGif &&
+    if (cfg.mode == DisplayMode::WantedPid && cfg.speedoShowFace && cfg.faceStyle == FaceStyle::CustomGif &&
         gifPlayer != nullptr) {
         const int16_t miniSize = scMin1(60.0f, scale);
         const int16_t miniX = cx - miniSize / 2;
@@ -1587,7 +1587,7 @@ DirtyRect Renderer::renderFrame(DottieCanvas& spr, const PersonalityOutput& p, c
     lastFrameWasMiniGif_ = false;
 
     if (!needFull) {
-        if (cfg.mode == DisplayMode::Speedometer) {
+        if (cfg.mode == DisplayMode::WantedPid) {
             if (!cfg.speedoShowFace) {
                 return {0, 0, 0, 0, false, true, false, 0, 0};
             }
@@ -1620,7 +1620,7 @@ DirtyRect Renderer::renderFrame(DottieCanvas& spr, const PersonalityOutput& p, c
         }
     }
 
-    if (cfg.mode == DisplayMode::Speedometer) {
+    if (cfg.mode == DisplayMode::WantedPid) {
         spr.fillSprite(pal.bg);
         renderSpeedometer(spr, cx, cy, r, scale, p, snap, cfg, pal, nowMs, cfg.speedoShowFace);
     } else {
