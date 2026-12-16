@@ -29,15 +29,37 @@ void test_config_v2_defaults_and_sanitize() {
     DottieConfig cfg = makeDefaultConfig();
     TEST_ASSERT_EQUAL(DisplayMode::Companion, cfg.mode);
     TEST_ASSERT_EQUAL_UINT8(0x0C, cfg.wantedPid);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, cfg.tankCapacityL);
     TEST_ASSERT_EQUAL_STRING("OBDII", cfg.btName);
     TEST_ASSERT_EQUAL_STRING("", cfg.btMac);
     TEST_ASSERT_EQUAL_STRING("1234", cfg.btPin);
 
     cfg.wantedPid = 0xAA;  // invalid
+    cfg.tankCapacityL = 500.0f;
     cfg.mode = static_cast<DisplayMode>(9);
     sanitizeConfig(cfg);
     TEST_ASSERT_EQUAL_UINT8(0x0C, cfg.wantedPid);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 200.0f, cfg.tankCapacityL);
     TEST_ASSERT_EQUAL(DisplayMode::Companion, cfg.mode);
+
+    cfg.tankCapacityL = 5.0f;
+    sanitizeConfig(cfg);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 15.0f, cfg.tankCapacityL);
+
+    cfg.tankCapacityL = 0.0f / 0.0f;  // NaN
+    sanitizeConfig(cfg);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, cfg.tankCapacityL);
+
+    // Queue config transmits tankL
+    ObdLink link;
+    cfg.tankCapacityL = 60.5f;
+    link.queueConfig(cfg);
+    char txOut[ProtoFrame::kMaxFrameLen]{};
+    TEST_ASSERT_TRUE(link.takePendingTx(txOut, sizeof(txOut)));
+    ProtoMessage decoded{};
+    TEST_ASSERT_TRUE(ProtoFrame::decodeLine(txOut, std::strlen(txOut), decoded));
+    TEST_ASSERT_EQUAL(ProtoMsgType::Cfg, decoded.type);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 60.5f, decoded.cfg.tankL);
 }
 
 void test_button_controller_1x_2x_3x_4x_long_and_aux() {

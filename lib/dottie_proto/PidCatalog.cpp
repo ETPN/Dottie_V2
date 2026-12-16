@@ -24,6 +24,10 @@ constexpr PidMeta kCatalog[] = {
     {0x09, "LTFT B2",  "%",    "%",    -30.0f, 30.0f,   999.0f,  false, 1},
     {0x46, "AMBIENT",  "C",    "F",    -40.0f, 60.0f,   999.0f,  false, 0},
     {0xFE, "ADAPTER V","V",    "V",    10.0f,  16.0f,   11.8f,   true,  1},
+    {0xF0, "INST ECON","KM/L", "MPG",  0.0f,   25.0f,   999.0f,  false, 1},
+    {0xF1, "AVG ECON", "KM/L", "MPG",  0.0f,   25.0f,   999.0f,  false, 1},
+    {0xF2, "RANGE",    "KM",   "MI",   0.0f,   700.0f,  80.0f,   true,  0},
+    {0xF3, "FUEL RATE","L/H",  "GPH",  0.0f,   25.0f,   999.0f,  false, 1},
 };
 
 int hexNibble(char c) {
@@ -116,6 +120,13 @@ float toDisplayValue(uint8_t pid, float siVal, bool imperial) {
             return siVal * 0.621371f;
         case 0x0B:
             return siVal * 0.145038f;
+        case 0xF0:
+        case 0xF1:
+            return siVal * 2.3521458f;
+        case 0xF2:
+            return siVal * 0.621371f;
+        case 0xF3:
+            return siVal * 0.26417205f;
         default:
             return siVal;
     }
@@ -129,9 +140,23 @@ const char* unitLabel(uint8_t pid, bool imperial) {
     return imperial ? m->imperialUnit : m->metricUnit;
 }
 
+bool isDerivedPid(uint8_t pid) {
+    return pid >= 0xF0u && pid <= 0xF3u;
+}
+
 bool isSupportedInMask(const char* sup24Hex, uint8_t pid) {
     if (pid == 0xFE) {
         return true;
+    }
+    if (pid == 0xF0 || pid == 0xF1) {
+        return isSupportedInMask(sup24Hex, 0x0D) && isSupportedInMask(sup24Hex, 0x10);
+    }
+    if (pid == 0xF2) {
+        return isSupportedInMask(sup24Hex, 0x0D) && isSupportedInMask(sup24Hex, 0x10) &&
+               isSupportedInMask(sup24Hex, 0x2F);
+    }
+    if (pid == 0xF3) {
+        return isSupportedInMask(sup24Hex, 0x10);
     }
     if (sup24Hex == nullptr || pid == 0 || pid > 0x60) {
         return false;

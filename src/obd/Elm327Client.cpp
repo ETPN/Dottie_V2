@@ -11,7 +11,8 @@ namespace {
 
 constexpr const char* kInitCmds[] = {"ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"};
 constexpr size_t kInitCmdCount = sizeof(kInitCmds) / sizeof(kInitCmds[0]);
-constexpr uint8_t kCompanionPids[3] = {0x0C, 0x0D, 0x05};
+constexpr uint8_t kCompanionPids[4] = {0x0C, 0x0D, 0x05, 0x10};
+constexpr uint32_t kFuelPollIntervalMs = 15000u;
 
 constexpr uint32_t kTimeoutAtzMs = 2500u;
 constexpr uint32_t kTimeoutSearchMs = 8000u;
@@ -62,6 +63,14 @@ void Elm327Client::setWantedPid(uint8_t pid) {
     if (PidCatalog::findById(pid) != nullptr) {
         wantedPid_ = pid;
     }
+}
+
+void Elm327Client::setTankCapacityL(float liters) {
+    fuelCalc_.setTankCapacityL(liters);
+}
+
+void Elm327Client::resetTrip() {
+    fuelCalc_.resetTrip();
 }
 
 void Elm327Client::requestClearDtc() {
@@ -131,6 +140,13 @@ void Elm327Client::startInit(uint32_t nowMs) {
     protocol_[0] = '\0';
     lastError_[0] = '\0';
     rxLen_ = 0;
+    fuelCalc_.resetSession();
+    activeDerivedInputPid_ = 0;
+    derivedStep_ = 0;
+    mafAttempted_ = false;
+    speedAttempted_ = false;
+    fuelAttempted_ = false;
+    lastFuelPollMs_ = 0;
     sendCommand(kInitCmds[0], Phase::InitCmd, kTimeoutAtzMs, nowMs);
 }
 
@@ -281,18 +297,40 @@ void Elm327Client::advanceAfterInitOrReady(uint32_t nowMs) {
         return;
     }
 
+    if (PidCatalog::isDerivedPid(wantedPid_)) {
+        uint8_t inPid = 0x10;
+        if (wantedPid_ == 0xF3) {
+            inPid = 0x10;
+        } else if (wantedPid_ == 0xF2 &&
+                   (!fuelAttempted_ || static_cast<uint32_t>(nowMs - lastFuelPollMs_) >= kFuelPollIntervalMs)) {
+            inPid = 0x2F;
+            lastFuelPollMs_ = nowMs;
+        } else {
+            inPid = ((derivedStep_++ & 1u) == 0u) ? 0x10 : 0x0D;
+        }
+        activeDerivedInputPid_ = inPid;
+        char cmd[8];
+        std::snprintf(cmd, sizeof(cmd), "01%02X", inPid);
+        sendCommand(cmd, Phase::PollDerivedInput, kTimeoutPidMs, nowMs);
+        return;
+    }
+
     // 1:4 companion poll cadence around wantedPid_
     ++pollCycleCount_;
     if ((pollCycleCount_ % 4u) == 0u) {
-        for (int tries = 0; tries < 3; ++tries) {
-            const uint8_t cPid = kCompanionPids[companionIdx_ % 3u];
-            companionIdx_ = static_cast<uint8_t>((companionIdx_ + 1u) % 3u);
-            if (cPid != wantedPid_) {
-                char cmd[8];
-                std::snprintf(cmd, sizeof(cmd), "01%02X", cPid);
-                sendCommand(cmd, Phase::PollCompanion, kTimeoutPidMs, nowMs);
-                return;
+        for (int tries = 0; tries < 4; ++tries) {
+            const uint8_t cPid = kCompanionPids[companionIdx_ % 4u];
+            companionIdx_ = static_cast<uint8_t>((companionIdx_ + 1u) % 4u);
+            if (cPid == wantedPid_) {
+                continue;
             }
+            if (cPid == 0x10 && sup0100_ != 0u && !PidCatalog::isSupportedInMask(supHex_, 0x10)) {
+                continue;
+            }
+            char cmd[8];
+            std::snprintf(cmd, sizeof(cmd), "01%02X", cPid);
+            sendCommand(cmd, Phase::PollCompanion, kTimeoutPidMs, nowMs);
+            return;
         }
     }
 
@@ -478,8 +516,10 @@ void Elm327Client::handleResponse(const char* raw, uint32_t nowMs) {
                              PidCatalog::decodeMode01(wantedPid_, &bytes[2], len - 2, val));
             if (ok) {
                 if (wantedPid_ == 0x0C) { hasRpm_ = true; lastRpm_ = val; }
-                if (wantedPid_ == 0x0D) { hasSpd_ = true; lastSpd_ = val; }
+                if (wantedPid_ == 0x0D) { hasSpd_ = true; lastSpd_ = val; fuelCalc_.onSpeed(val, nowMs); speedAttempted_ = true; }
                 if (wantedPid_ == 0x05) { hasClt_ = true; lastClt_ = val; }
+                if (wantedPid_ == 0x10) { fuelCalc_.onMaf(val, nowMs); mafAttempted_ = true; }
+                if (wantedPid_ == 0x2F) { fuelCalc_.onFuelLevel(val, nowMs); fuelAttempted_ = true; lastFuelPollMs_ = nowMs; }
             }
             pidEvent_ = ObdPidMsg{};
             pidEvent_.id = wantedPid_;
@@ -497,14 +537,68 @@ void Elm327Client::handleResponse(const char* raw, uint32_t nowMs) {
             return;
         }
 
+        case Phase::PollDerivedInput: {
+            float val = 0.0f;
+            const uint8_t inPid = activeDerivedInputPid_;
+            const bool ok = (st == ElmParseStatus::Ok && len >= 3 && bytes[0] == 0x41 && bytes[1] == inPid &&
+                             PidCatalog::decodeMode01(inPid, &bytes[2], len - 2, val));
+            if (inPid == 0x10) mafAttempted_ = true;
+            else if (inPid == 0x0D) speedAttempted_ = true;
+            else if (inPid == 0x2F) fuelAttempted_ = true;
+
+            if (ok) {
+                if (inPid == 0x10) {
+                    fuelCalc_.onMaf(val, nowMs);
+                } else if (inPid == 0x0D) {
+                    hasSpd_ = true;
+                    lastSpd_ = val;
+                    fuelCalc_.onSpeed(val, nowMs);
+                } else if (inPid == 0x2F) {
+                    fuelCalc_.onFuelLevel(val, nowMs);
+                }
+            } else if (st == ElmParseStatus::NoData) {
+                if (inPid == 0x10) fuelCalc_.markMafUnavailable();
+                else if (inPid == 0x2F) fuelCalc_.markFuelLevelUnavailable();
+            }
+
+            float derivedVal = 0.0f;
+            const bool derivedOk = fuelCalc_.compute(wantedPid_, derivedVal);
+            bool allInputsAttempted = false;
+            if (wantedPid_ == 0xF3) {
+                allInputsAttempted = mafAttempted_;
+            } else if (wantedPid_ == 0xF0 || wantedPid_ == 0xF1) {
+                allInputsAttempted = mafAttempted_ && speedAttempted_;
+            } else if (wantedPid_ == 0xF2) {
+                allInputsAttempted = mafAttempted_ && speedAttempted_ && fuelAttempted_;
+            }
+
+            if (derivedOk || allInputsAttempted) {
+                pidEvent_ = ObdPidMsg{};
+                pidEvent_.id = wantedPid_;
+                pidEvent_.val = derivedVal;
+                pidEvent_.ok = derivedOk;
+                pidEvent_.hasRpm = hasRpm_;
+                pidEvent_.rpm = lastRpm_;
+                pidEvent_.hasSpd = hasSpd_;
+                pidEvent_.spd = lastSpd_;
+                pidEvent_.hasClt = hasClt_;
+                pidEvent_.clt = lastClt_;
+                copyStr(pidEvent_.sup, sizeof(pidEvent_.sup), supHex_);
+                pidEventReady_ = true;
+            }
+            phase_ = Phase::ReadyIdle;
+            return;
+        }
+
         case Phase::PollCompanion:
             if (st == ElmParseStatus::Ok && len >= 3 && bytes[0] == 0x41) {
                 float val = 0.0f;
                 const uint8_t rPid = bytes[1];
                 if (PidCatalog::decodeMode01(rPid, &bytes[2], len - 2, val)) {
                     if (rPid == 0x0C) { hasRpm_ = true; lastRpm_ = val; }
-                    if (rPid == 0x0D) { hasSpd_ = true; lastSpd_ = val; }
+                    if (rPid == 0x0D) { hasSpd_ = true; lastSpd_ = val; fuelCalc_.onSpeed(val, nowMs); speedAttempted_ = true; }
                     if (rPid == 0x05) { hasClt_ = true; lastClt_ = val; }
+                    if (rPid == 0x10) { fuelCalc_.onMaf(val, nowMs); mafAttempted_ = true; }
                 }
             }
             phase_ = Phase::ReadyIdle;

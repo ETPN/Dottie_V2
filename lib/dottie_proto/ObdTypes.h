@@ -54,6 +54,7 @@ struct ObdCfgMsg {
     char btName[33] = "OBDII";
     char btMac[18] = "";
     char btPin[9] = "1234";
+    float tankL = 50.0f;
 };
 
 struct ObdCmdMsg {

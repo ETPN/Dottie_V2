@@ -152,6 +152,7 @@ bool encodeCfg(const ObdCfgMsg& msg, char* out, size_t outCap) {
     doc["btName"] = msg.btName;
     doc["btMac"] = msg.btMac;
     doc["btPin"] = msg.btPin;
+    doc["tankL"] = msg.tankL;
     return serializeDoc(doc, out, outCap);
 }
 
@@ -241,6 +242,7 @@ bool decodeLine(const char* line, size_t len, ProtoMessage& out) {
         copyStr(out.cfg.btName, sizeof(out.cfg.btName), doc["btName"] | "OBDII");
         copyStr(out.cfg.btMac, sizeof(out.cfg.btMac), doc["btMac"] | "");
         copyStr(out.cfg.btPin, sizeof(out.cfg.btPin), doc["btPin"] | "1234");
+        out.cfg.tankL = doc["tankL"] | 50.0f;
         return true;
     }
     if (std::strcmp(t, "cmd") == 0) {

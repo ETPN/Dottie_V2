@@ -34,6 +34,7 @@ private:
     void handlePostObdClear();
     void handlePostObdScan();
     void handlePostObdReconnect();
+    void handlePostObdResetTrip();
     void handleGetConfig();
     void handlePostConfig();
     void handleCalibrate();

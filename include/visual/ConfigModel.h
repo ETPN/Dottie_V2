@@ -83,6 +83,7 @@ struct DottieConfig {
     bool buzzerEnabled;
 
     uint8_t wantedPid;
+    float tankCapacityL;
     char btName[33];
     char btMac[18];
     char btPin[9];

@@ -33,4 +33,7 @@ const char* unitLabel(uint8_t pid, bool imperial);
 /// Checks a 24-hex-char (0100+0120+0140) bitmask; always returns true for 0xFE (ATRV).
 bool isSupportedInMask(const char* sup24Hex, uint8_t pid);
 
+/// Returns true if pid is a derived trip-computer virtual PID (0xF0-0xF3).
+bool isDerivedPid(uint8_t pid);
+
 }  // namespace PidCatalog

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "FuelEconomyCalc.h"
 #include "ObdTypes.h"
 
 class IElmTransport {
@@ -26,6 +27,8 @@ public:
     void update(uint32_t nowMs);
 
     void setWantedPid(uint8_t pid);
+    void setTankCapacityL(float liters);
+    void resetTrip();
     void requestClearDtc();
     void requestScanDtc();
 
@@ -49,6 +52,7 @@ private:
         ProbeProto,
         ReadyIdle,
         PollWantedPid,
+        PollDerivedInput,
         PollCompanion,
         PollMil0101,
         PollMode03,
@@ -118,4 +122,12 @@ private:
     ObdDtcMsg dtcEvent_{};
     bool ackEventReady_ = false;
     ObdAckMsg ackEvent_{};
+
+    FuelEconomyCalc fuelCalc_{};
+    uint8_t activeDerivedInputPid_ = 0;
+    uint8_t derivedStep_ = 0;
+    bool mafAttempted_ = false;
+    bool speedAttempted_ = false;
+    bool fuelAttempted_ = false;
+    uint32_t lastFuelPollMs_ = 0;
 };

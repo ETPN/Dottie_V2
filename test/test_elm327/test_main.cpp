@@ -7,6 +7,7 @@
 
 #include "Elm327Client.h"
 #include "Elm327Parser.h"
+#include "FuelEconomyCalc.h"
 
 void setUp() {}
 void tearDown() {}
@@ -273,6 +274,131 @@ void test_parser_legacy_multiline_iso9141_mode03() {
     TEST_ASSERT_EQUAL_HEX8(0x71, bytes[8]);
 }
 
+void test_fuel_economy_calc_formulas_integration_and_range() {
+    FuelEconomyCalc calc;
+    float v = 0.0f;
+
+    // Missing inputs -> false
+    TEST_ASSERT_FALSE(calc.compute(0xF3, v));
+    TEST_ASSERT_FALSE(calc.compute(0xF0, v));
+    TEST_ASSERT_FALSE(calc.compute(0xF2, v));
+
+    // Highway cruise: 96.56 km/h (~60 mph), MAF 20.0 g/s -> fuel rate ~6.574 L/h, inst ~14.69 km/L
+    calc.onSpeed(96.56f, 1000);
+    calc.onMaf(20.0f, 1000);
+    TEST_ASSERT_TRUE(calc.compute(0xF3, v));
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 6.574f, v);
+    TEST_ASSERT_TRUE(calc.compute(0xF0, v));
+    TEST_ASSERT_FLOAT_WITHIN(0.15f, 14.69f, v);
+
+    // Idle: 0 km/h, 3.0 g/s MAF -> inst = 0, fuel rate ~0.986 L/h
+    calc.onSpeed(0.0f, 2000);
+    calc.onMaf(3.0f, 2000);
+    TEST_ASSERT_TRUE(calc.compute(0xF0, v));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, v);
+    TEST_ASSERT_TRUE(calc.compute(0xF3, v));
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 0.986f, v);
+
+    // DFCO coasting: 80 km/h, 0.05 g/s -> capped at 42.5 km/L
+    calc.onSpeed(80.0f, 3000);
+    calc.onMaf(0.05f, 3000);
+    TEST_ASSERT_TRUE(calc.compute(0xF0, v));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 42.5f, v);
+
+    // Trip integration across 1s ticks, ignoring >5s gap, and resetTrip()
+    calc.resetSession();
+    uint32_t t = 1000;
+    for (int i = 0; i <= 10; ++i) {
+        calc.onSpeed(72.0f, t);  // 20 m/s = 0.02 km/s
+        calc.onMaf(10.0f, t);
+        t += 1000;
+    }
+    // 10s integrated: 0.2 km distance, ~100/10951.5 = 0.009131 L fuel -> avg ~21.90 km/L
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 0.20, calc.tripDistKm());
+    TEST_ASSERT_TRUE(calc.compute(0xF1, v));
+    TEST_ASSERT_FLOAT_WITHIN(0.3f, 21.90f, v);
+
+    // 10s gap must be skipped
+    const double prevDist = calc.tripDistKm();
+    calc.onSpeed(72.0f, t + 10000);
+    calc.onMaf(10.0f, t + 10000);
+    TEST_ASSERT_FLOAT_WITHIN(0.001, prevDist, calc.tripDistKm());
+
+    // Range: 50L tank, 50% fuel -> 25L remaining; EMA slosh smoothing; startup seed blend
+    calc.setTankCapacityL(50.0f);
+    calc.onFuelLevel(50.0f, t + 10500);
+    TEST_ASSERT_TRUE(calc.compute(0xF2, v));
+    TEST_ASSERT_TRUE(v > 250.0f && v < 400.0f);  // between 10 km/L seed (250) and 21.9 km/L
+
+    // Slosh spike to 90% is smoothed by EMA (50 + 0.15*(90-50) = 56%)
+    calc.onFuelLevel(90.0f, t + 11000);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 56.0f, calc.filteredFuelPct());
+
+    calc.resetTrip();
+    TEST_ASSERT_FLOAT_WITHIN(0.0001, 0.0, calc.tripDistKm());
+    TEST_ASSERT_FLOAT_WITHIN(0.0001, 0.0, calc.tripFuelL());
+}
+
+void test_elm_client_derived_pids_polling_and_unsupported_fuel_level() {
+    MockElmTransport tp;
+    Elm327Client client;
+    client.begin(tp);
+    client.setTankCapacityL(60.0f);
+
+    uint32_t t = 100;
+    client.update(t);
+    const char* initReplies[] = {
+        "ELM327 v1.5\r>", "OK\r>", "OK\r>", "OK\r>", "OK\r>", "OK\r>",
+        "41 00 BE 3F A8 10\r>", "AUTO\r>",
+        "41 01 00 00 00 00\r>", "43 00\r>", "47 00\r>"
+    };
+    for (const char* r : initReplies) {
+        t += 20;
+        tp.pushRx(r);
+        client.update(t);
+    }
+    ObdDtcMsg dtc{};
+    client.consumeDtcEvent(dtc);
+
+    // 1. Select 0xF0 (Instant Econ): alternates 0110 and 010D; no premature ok=false on first input
+    client.setWantedPid(0xF0);
+    t += 20; tp.pushRx("41 0C 10 00\r>"); client.update(t);  // drain prior 010C
+    ObdPidMsg pid{};
+    client.consumePidEvent(pid);
+    TEST_ASSERT_EQUAL_STRING("0110", tp.txLog.back().c_str());
+
+    t += 50; tp.pushRx("41 10 07 D0\r>"); client.update(t);  // MAF = 20.00 g/s
+    TEST_ASSERT_FALSE(client.consumePidEvent(pid));  // speed not yet polled
+    TEST_ASSERT_EQUAL_STRING("010D", tp.txLog.back().c_str());
+
+    t += 50; tp.pushRx("41 0D 60\r>"); client.update(t);     // Speed = 96 km/h
+    TEST_ASSERT_TRUE(client.consumePidEvent(pid));
+    TEST_ASSERT_EQUAL_UINT8(0xF0, pid.id);
+    TEST_ASSERT_TRUE(pid.ok);
+    TEST_ASSERT_FLOAT_WITHIN(0.2f, 14.60f, pid.val);
+
+    // 2. Select 0xF3 (Fuel Rate): polls 0110 directly
+    client.setWantedPid(0xF3);
+    t += 50; tp.pushRx("41 10 03 E8\r>"); client.update(t);  // MAF = 10.00 g/s -> next poll is 0110
+    TEST_ASSERT_TRUE(client.consumePidEvent(pid));  // drain last 0xF0 event from 0110 reply
+    TEST_ASSERT_EQUAL_STRING("0110", tp.txLog.back().c_str());
+    t += 50; tp.pushRx("41 10 03 E8\r>"); client.update(t);
+    TEST_ASSERT_TRUE(client.consumePidEvent(pid));
+    TEST_ASSERT_EQUAL_UINT8(0xF3, pid.id);
+    TEST_ASSERT_TRUE(pid.ok);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 3.287f, pid.val);
+
+    // 3. Select 0xF2 (Range): polls 012F once; older car returns NO DATA -> ok=false cleanly
+    client.setWantedPid(0xF2);
+    t += 50; tp.pushRx("41 10 03 E8\r>"); client.update(t);
+    client.consumePidEvent(pid);
+    TEST_ASSERT_EQUAL_STRING("012F", tp.txLog.back().c_str());
+    t += 50; tp.pushRx("NO DATA\r>"); client.update(t);
+    TEST_ASSERT_TRUE(client.consumePidEvent(pid));
+    TEST_ASSERT_EQUAL_UINT8(0xF2, pid.id);
+    TEST_ASSERT_FALSE(pid.ok);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parser_clone_quirks_and_isotp_multiframe);
@@ -280,5 +406,7 @@ int main() {
     RUN_TEST(test_elm_client_clear_dtc_offline_and_online_and_3_error_reinit);
     RUN_TEST(test_elm_ignition_off_probe_does_not_wedge_and_clear_zeroes_dtcs);
     RUN_TEST(test_parser_legacy_multiline_iso9141_mode03);
+    RUN_TEST(test_fuel_economy_calc_formulas_integration_and_range);
+    RUN_TEST(test_elm_client_derived_pids_polling_and_unsupported_fuel_level);
     return UNITY_END();
 }

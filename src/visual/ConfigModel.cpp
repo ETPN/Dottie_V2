@@ -79,6 +79,7 @@ DottieConfig makeDefaultConfig() {
     cfg.buzzerEnabled = true;
 
     cfg.wantedPid = 0x0C;
+    cfg.tankCapacityL = 50.0f;
     copyStringSafe(cfg.btName, sizeof(cfg.btName), "OBDII");
     cfg.btMac[0] = '\0';
     copyStringSafe(cfg.btPin, sizeof(cfg.btPin), "1234");
@@ -155,6 +156,7 @@ void sanitizeConfig(DottieConfig& cfg) {
     if (PidCatalog::findById(cfg.wantedPid) == nullptr) {
         cfg.wantedPid = 0x0C;
     }
+    cfg.tankCapacityL = clampFloat(cfg.tankCapacityL, 15.0f, 200.0f, 50.0f);
     cfg.btName[sizeof(cfg.btName) - 1] = '\0';
     if (cfg.btName[0] == '\0') {
         copyStringSafe(cfg.btName, sizeof(cfg.btName), "OBDII");

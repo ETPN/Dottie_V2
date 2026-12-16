@@ -209,6 +209,8 @@ void loop() {
             if (ack.ok) {
                 gBuzzer.play(SoundEvent::DtcCleared);
             }
+        } else if (std::strcmp(ack.op, "reset_trip") == 0) {
+            showToast(ack.ok ? "TRIP RESET" : "RESET FAILED", ack.msg, !ack.ok, nowMs, 1800u);
         }
     }
 

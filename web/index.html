@@ -17,7 +17,7 @@ h1{font-size:1.05rem;font-weight:700;letter-spacing:.3px;line-height:1.15}
 .hdr-right{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .pill{font-size:.71rem;font-weight:600;padding:4px 9px;border-radius:999px;background:#1d2636;border:1px solid var(--border);color:var(--accent);white-space:nowrap}
 .sim-chip{font-size:.7rem;font-weight:700;padding:4px 8px;border-radius:999px;background:rgba(255,209,102,.16);border:1px solid var(--warn);color:var(--warn);cursor:pointer;display:none;white-space:nowrap}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .tab{background:var(--card);border:1px solid var(--border);color:var(--muted);padding:9px 4px;border-radius:10px;font-size:.82rem;font-weight:600;cursor:pointer;text-align:center;transition:.15s}
 .tab.active{background:rgba(0,229,255,.13);border-color:var(--accent);color:var(--accent)}
 .panel{display:none;flex-direction:column;gap:10px}
@@ -235,6 +235,10 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
     <div class="field">
       <div class="field-head"><span>Select Active PID (1 at a time)</span></div>
       <select id="obdPidSel" onchange="patchConfig({wantedPid:Number(this.value)}, 'Wanted PID updated');setTimeout(pollObd,300)">
+        <option value="240">0xF0 Instant MPG (km/L)</option>
+        <option value="241">0xF1 Trip Avg MPG (km/L)</option>
+        <option value="242">0xF2 Miles Remaining (DTE)</option>
+        <option value="243">0xF3 Fuel Burn Rate (GPH)</option>
         <option value="12">0x0C Engine RPM</option>
         <option value="13">0x0D Vehicle Speed</option>
         <option value="5">0x05 Coolant Temp</option>
@@ -259,6 +263,14 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
       <div class="seg">
         <button type="button" id="segObdUnit0" class="active" onclick="setUnit(0)">Imperial (&deg;F / MPH / PSI)</button>
         <button type="button" id="segObdUnit1" onclick="setUnit(1)">Metric (&deg;C / KM/H / kPa)</button>
+      </div>
+    </div>
+    <div class="field" style="margin-top:8px">
+      <div class="field-head"><span>Fuel Tank Size (<span id="lblTankUnit">Gallons</span>)</span></div>
+      <div class="row">
+        <input type="number" id="obdTankCap" min="4" max="200" step="0.1" value="13.2" style="flex:1">
+        <button type="button" class="sm primary" onclick="saveTankSize()">Save</button>
+        <button type="button" class="sm" onclick="resetTrip()">Reset Trip</button>
       </div>
     </div>
   </div>
@@ -440,6 +452,8 @@ details.acc>summary .sum-right{display:flex;align-items:center;gap:8px;text-tran
     <div class="btn-grid">
       <button type="button" class="primary" onclick="simObdPid(5,90)">Coolant 194&deg;F</button>
       <button type="button" class="primary" onclick="simObdPid(12,3450)">RPM 3450</button>
+      <button type="button" class="primary" onclick="simObdPid(240,12.12)">Sim 28.5 MPG</button>
+      <button type="button" class="primary" onclick="simObdPid(242,297.7)">Sim 185 MI Range</button>
       <button type="button" class="warn" onclick="simObdPid(5,110)">Overheat 230&deg;F</button>
       <button type="button" class="warn" onclick="simObdDtc('p0174')">Inject P0174</button>
       <button type="button" class="warn" onclick="simObdDtc('multi')">P0174 + P0300</button>
@@ -724,8 +738,20 @@ function syncUnitUi(u) {
   setSegActive(['segCfgUnit0', 'segCfgUnit1'], isKmh);
   setSegActive(['segObdUnit0', 'segObdUnit1'], isKmh);
   syncSimSpeedUnit();
+  syncTankUi();
   const hwyEl = document.getElementById('cHwy');
   if (hwyEl) updateHwyLabel(hwyEl.value);
+}
+
+function syncTankUi() {
+  const isKmh = (Number(curCfg.speedUnit) === 1);
+  const lbl = document.getElementById('lblTankUnit');
+  if (lbl) lbl.textContent = isKmh ? 'Liters' : 'Gallons';
+  const inp = document.getElementById('obdTankCap');
+  if (inp && curCfg.tankCapacityL != null) {
+    const l = Number(curCfg.tankCapacityL);
+    inp.value = (isKmh ? l : (l * 0.26417205)).toFixed(1);
+  }
 }
 
 function updateHwyLabel(kmhVal) {
@@ -904,6 +930,7 @@ async function loadConfig() {
     cBuz.checked = !!curCfg.buzzerEnabled;
     const pidSel = document.getElementById('obdPidSel');
     if (pidSel && curCfg.wantedPid != null) pidSel.value = String(curCfg.wantedPid);
+    syncTankUi();
     const btN = document.getElementById('obdBtName');
     const btM = document.getElementById('obdBtMac');
     const btP = document.getElementById('obdBtPin');
@@ -1653,6 +1680,9 @@ async function deleteGif(slot) {
 
 function isPidInMask(supHex, pid) {
   if (pid === 254) return true;
+  if (pid === 240 || pid === 241) return isPidInMask(supHex, 13) && isPidInMask(supHex, 16);
+  if (pid === 242) return isPidInMask(supHex, 13) && isPidInMask(supHex, 16) && isPidInMask(supHex, 47);
+  if (pid === 243) return isPidInMask(supHex, 16);
   if (!supHex || pid <= 0 || pid > 96) return false;
   const bit = pid - 1;
   const nibIdx = Math.floor(bit / 4);
@@ -1699,9 +1729,9 @@ async function pollObd() {
         listEl.innerHTML = 'No active or pending DTCs.';
       } else {
         listEl.innerHTML = o.dtcs.map(d =>
-          '<div class="hw-row"><span><b>' + d.code + '</b> <span class="badge ' + (d.status === 'P' ? 'warn' : 'on') + '">' +
+          '<div class="hw-row"><span><b>' + escHtml(d.code) + '</b> <span class="badge ' + (d.status === 'P' ? 'warn' : 'on') + '">' +
           (d.status === 'P' ? 'PENDING' : 'CONFIRMED') + '</span></span><span class="sub" style="color:var(--text);text-align:right;max-width:60%">' +
-          d.desc + '</span></div>'
+          escHtml(d.desc) + '</span></div>'
         ).join('');
       }
     }
@@ -1742,6 +1772,22 @@ function saveObdBt() {
     btMac: document.getElementById('obdBtMac').value.trim(),
     btPin: document.getElementById('obdBtPin').value.trim() || '1234'
   }, 'Saved BT target');
+}
+
+function saveTankSize() {
+  const v = Number(document.getElementById('obdTankCap').value);
+  if (!isFinite(v) || v <= 0) { toast('Enter a valid tank size'); return; }
+  const isKmh = (Number(curCfg.speedUnit) === 1);
+  const liters = isKmh ? v : (v / 0.26417205);
+  patchConfig({tankCapacityL: Number(liters.toFixed(2))}, 'Tank size saved');
+}
+
+async function resetTrip() {
+  try {
+    const r = await fetch('/api/obd/reset_trip', {method: 'POST'});
+    const j = await r.json();
+    toast(j.ok ? 'Trip reset' : (j.error || 'Reset failed'));
+  } catch (e) { toast('Reset failed'); }
 }
 
 async function simObdPid(pid, val) {

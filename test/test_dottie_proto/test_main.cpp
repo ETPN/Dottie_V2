@@ -95,11 +95,20 @@ void test_all_six_message_types_round_trip() {
     cfg.pid = 0x0C;
     std::strcpy(cfg.btName, "OBDII");
     std::strcpy(cfg.btPin, "1234");
+    cfg.tankL = 62.5f;
     TEST_ASSERT_TRUE(ProtoFrame::encodeCfg(cfg, frame, sizeof(frame)));
     TEST_ASSERT_TRUE(ProtoFrame::decodeLine(frame, std::strlen(frame), decoded));
     TEST_ASSERT_EQUAL(ProtoMsgType::Cfg, decoded.type);
     TEST_ASSERT_EQUAL_UINT8(0x0C, decoded.cfg.pid);
     TEST_ASSERT_EQUAL_STRING("OBDII", decoded.cfg.btName);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 62.5f, decoded.cfg.tankL);
+
+    // cfg default tankL when missing in JSON
+    char legacyCfgFrame[ProtoFrame::kMaxFrameLen]{};
+    TEST_ASSERT_TRUE(ProtoFrame::encode("{\"t\":\"cfg\",\"pid\":12,\"btName\":\"OBDII\",\"btMac\":\"\",\"btPin\":\"1234\"}",
+                                        legacyCfgFrame, sizeof(legacyCfgFrame)));
+    TEST_ASSERT_TRUE(ProtoFrame::decodeLine(legacyCfgFrame, std::strlen(legacyCfgFrame), decoded));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, decoded.cfg.tankL);
 
     // 5. cmd
     ObdCmdMsg cmd{};
@@ -138,8 +147,8 @@ void test_max_capacity_dtc_frame_fits_within_1536_bytes() {
     TEST_ASSERT_EQUAL_UINT32(80, static_cast<uint32_t>(std::strlen(decoded.dtc.entries[11].desc)));
 }
 
-void test_pid_catalog_17_pids_formulas_units_and_support_mask() {
-    TEST_ASSERT_EQUAL_UINT32(17, static_cast<uint32_t>(PidCatalog::count()));
+void test_pid_catalog_21_pids_formulas_units_and_support_mask() {
+    TEST_ASSERT_EQUAL_UINT32(21, static_cast<uint32_t>(PidCatalog::count()));
 
     float v = 0.0f;
     // 0x0C RPM: (0x1A*256 + 0xF8)/4 = 1726.0
@@ -197,6 +206,45 @@ void test_pid_catalog_17_pids_formulas_units_and_support_mask() {
     TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(mask, 0x46));
     TEST_ASSERT_FALSE(PidCatalog::isSupportedInMask(mask, 0x0C));
     TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(mask, 0xFE));
+
+    // Derived PIDs: isDerivedPid, unit conversion, and composite support masks
+    TEST_ASSERT_TRUE(PidCatalog::isDerivedPid(0xF0));
+    TEST_ASSERT_TRUE(PidCatalog::isDerivedPid(0xF1));
+    TEST_ASSERT_TRUE(PidCatalog::isDerivedPid(0xF2));
+    TEST_ASSERT_TRUE(PidCatalog::isDerivedPid(0xF3));
+    TEST_ASSERT_FALSE(PidCatalog::isDerivedPid(0x0C));
+    TEST_ASSERT_FALSE(PidCatalog::isDerivedPid(0xFE));
+
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 23.52f, PidCatalog::toDisplayValue(0xF0, 10.0f, true));
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 23.52f, PidCatalog::toDisplayValue(0xF1, 10.0f, true));
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 62.14f, PidCatalog::toDisplayValue(0xF2, 100.0f, true));
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 1.00f, PidCatalog::toDisplayValue(0xF3, 3.78541f, true));
+    TEST_ASSERT_EQUAL_STRING("MPG", PidCatalog::unitLabel(0xF0, true));
+    TEST_ASSERT_EQUAL_STRING("KM/L", PidCatalog::unitLabel(0xF0, false));
+    TEST_ASSERT_EQUAL_STRING("MI", PidCatalog::unitLabel(0xF2, true));
+    TEST_ASSERT_EQUAL_STRING("KM", PidCatalog::unitLabel(0xF2, false));
+    TEST_ASSERT_EQUAL_STRING("GPH", PidCatalog::unitLabel(0xF3, true));
+    TEST_ASSERT_EQUAL_STRING("L/H", PidCatalog::unitLabel(0xF3, false));
+
+    // 0x0D (bit 19 -> 0x00080000) + 0x10 (bit 16 -> 0x00010000) = 0x00090000
+    // 0x2F (bit 17 -> 0x00020000)
+    const char* maskAllTrip = "000900000002000000000000";
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskAllTrip, 0xF0));
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskAllTrip, 0xF1));
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskAllTrip, 0xF2));
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskAllTrip, 0xF3));
+
+    const char* maskNoFuelLvl = "000900000000000000000000";
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskNoFuelLvl, 0xF0));
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskNoFuelLvl, 0xF1));
+    TEST_ASSERT_FALSE(PidCatalog::isSupportedInMask(maskNoFuelLvl, 0xF2));
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskNoFuelLvl, 0xF3));
+
+    const char* maskMafOnly = "000100000000000000000000";
+    TEST_ASSERT_FALSE(PidCatalog::isSupportedInMask(maskMafOnly, 0xF0));
+    TEST_ASSERT_FALSE(PidCatalog::isSupportedInMask(maskMafOnly, 0xF1));
+    TEST_ASSERT_FALSE(PidCatalog::isSupportedInMask(maskMafOnly, 0xF2));
+    TEST_ASSERT_TRUE(PidCatalog::isSupportedInMask(maskMafOnly, 0xF3));
 }
 
 int main() {
@@ -205,6 +253,6 @@ int main() {
     RUN_TEST(test_frame_encode_and_validate_rejects_bad_crc_and_oversize);
     RUN_TEST(test_all_six_message_types_round_trip);
     RUN_TEST(test_max_capacity_dtc_frame_fits_within_1536_bytes);
-    RUN_TEST(test_pid_catalog_17_pids_formulas_units_and_support_mask);
+    RUN_TEST(test_pid_catalog_21_pids_formulas_units_and_support_mask);
     return UNITY_END();
 }

@@ -67,6 +67,7 @@ bool ConfigStore::load(DottieConfig& cfg) {
     cfg.buzzerEnabled = prefs.getBool("buzEn", cfg.buzzerEnabled);
 
     cfg.wantedPid = prefs.getUChar("wantPid", cfg.wantedPid);
+    cfg.tankCapacityL = prefs.getFloat("tankL", cfg.tankCapacityL);
     copyPrefString(prefs, "btName", cfg.btName, sizeof(cfg.btName));
     copyPrefString(prefs, "btMac", cfg.btMac, sizeof(cfg.btMac));
     copyPrefString(prefs, "btPin", cfg.btPin, sizeof(cfg.btPin));
@@ -136,6 +137,7 @@ bool ConfigStore::save(const DottieConfig& cfg) {
     ok &= (prefs.putBool("buzEn", clean.buzzerEnabled) > 0u);
 
     ok &= (prefs.putUChar("wantPid", clean.wantedPid) > 0u);
+    ok &= (prefs.putFloat("tankL", clean.tankCapacityL) > 0u);
     putStr("btName", clean.btName);
     putStr("btMac", clean.btMac);
     putStr("btPin", clean.btPin);

@@ -53,6 +53,7 @@ void ObdLink::queueConfig(const DottieConfig& cfg) {
     }
     ObdCfgMsg msg{};
     msg.pid = cfg.wantedPid;
+    msg.tankL = cfg.tankCapacityL;
     copyStr(msg.btName, sizeof(msg.btName), cfg.btName);
     copyStr(msg.btMac, sizeof(msg.btMac), cfg.btMac);
     copyStr(msg.btPin, sizeof(msg.btPin), cfg.btPin);

@@ -62,6 +62,7 @@ void loop() {
     ObdCfgMsg cfg{};
     if (gUart.consumeCfg(cfg)) {
         gElm.setWantedPid(cfg.pid);
+        gElm.setTankCapacityL(cfg.tankL);
         gBt.setTarget(cfg.btName, cfg.btMac, cfg.btPin);
         gCfgApplied = true;
     }
@@ -78,6 +79,13 @@ void loop() {
             copyStr(ack.op, sizeof(ack.op), "reconnect_bt");
             ack.ok = true;
             copyStr(ack.msg, sizeof(ack.msg), "Reconnecting BT");
+            gUart.sendAck(ack);
+        } else if (std::strcmp(cmd.op, "reset_trip") == 0) {
+            gElm.resetTrip();
+            ObdAckMsg ack{};
+            copyStr(ack.op, sizeof(ack.op), "reset_trip");
+            ack.ok = true;
+            copyStr(ack.msg, sizeof(ack.msg), "Trip Reset");
             gUart.sendAck(ack);
         }
     }

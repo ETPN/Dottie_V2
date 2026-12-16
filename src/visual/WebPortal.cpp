@@ -309,6 +309,7 @@ void WebPortal::begin(DottieConfig& cfg, ConfigStore& store, SensorHub& sensors,
     server_.on("/api/obd/clear", HTTP_POST, [this]() { handlePostObdClear(); });
     server_.on("/api/obd/scan", HTTP_POST, [this]() { handlePostObdScan(); });
     server_.on("/api/obd/reconnect", HTTP_POST, [this]() { handlePostObdReconnect(); });
+    server_.on("/api/obd/reset_trip", HTTP_POST, [this]() { handlePostObdResetTrip(); });
     server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
     server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
     server_.on("/api/calibrate", HTTP_POST, [this]() { handleCalibrate(); });
@@ -549,6 +550,7 @@ void WebPortal::handleGetConfig() {
     doc["highwayThresholdKmh"] = cfg_->highwayThresholdKmh;
     doc["buzzerEnabled"] = cfg_->buzzerEnabled;
     doc["wantedPid"] = cfg_->wantedPid;
+    doc["tankCapacityL"] = cfg_->tankCapacityL;
     doc["btName"] = cfg_->btName;
     doc["btMac"] = cfg_->btMac;
     doc["btPin"] = cfg_->btPin;
@@ -692,6 +694,9 @@ void WebPortal::handlePostConfig() {
 
     if (!doc["wantedPid"].isNull()) {
         next.wantedPid = doc["wantedPid"].as<uint8_t>();
+    }
+    if (!doc["tankCapacityL"].isNull()) {
+        next.tankCapacityL = doc["tankCapacityL"].as<float>();
     }
     if (!doc["btName"].isNull()) {
         copyJsonString(doc["btName"], next.btName, sizeof(next.btName));
@@ -2309,5 +2314,16 @@ void WebPortal::handlePostObdReconnect() {
         return;
     }
     obdLink_->queueCommand("reconnect_bt");
+    sendJson(200, "{\"ok\":true}");
+}
+
+void WebPortal::handlePostObdResetTrip() {
+    activityFlag_ = true;
+    if (!isAllowedMutationRequest(false)) return;
+    if (obdLink_ == nullptr || !runtimeObd_.linkAlive) {
+        sendJson(409, "{\"ok\":false,\"error\":\"OBD bridge not connected\"}");
+        return;
+    }
+    obdLink_->queueCommand("reset_trip");
     sendJson(200, "{\"ok\":true}");
 }
