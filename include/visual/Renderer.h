@@ -3,9 +3,19 @@
 #include <cstdint>
 
 #include "ConfigModel.h"
+#include "DisplayGeometry.h"
 #include "DottieCanvas.h"
+#include "ObdTypes.h"
 #include "PersonalityEngine.h"
 #include "SensorSnapshot.h"
+
+struct VisualOverlayState {
+    bool dtcPopupActive = false;
+    uint8_t dtcPageIndex = 0;
+    const char* toastTitle = nullptr;
+    const char* toastDetail = nullptr;
+    bool toastError = false;
+};
 
 class GifPlayer;
 
@@ -30,6 +40,9 @@ public:
     DirtyRect renderFrame(DottieCanvas& spr, const PersonalityOutput& p, const SensorSnapshot& snap,
                           const DottieConfig& cfg, bool isNight, uint32_t nowMs,
                           GifPlayer* gifPlayer = nullptr);
+    DirtyRect renderFrame(DottieCanvas& spr, const PersonalityOutput& p, const SensorSnapshot& snap,
+                          const ObdSnapshot& obd, const DottieConfig& cfg, bool isNight, uint32_t nowMs,
+                          GifPlayer* gifPlayer = nullptr, const VisualOverlayState* overlay = nullptr);
 
 private:
     bool hudCacheValid_ = false;

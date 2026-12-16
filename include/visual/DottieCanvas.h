@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #ifndef DOTTIE_BOARD_S3_185
 
@@ -485,6 +487,8 @@ private:
 #else
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 static inline uint32_t millis() { return 0u; }
 
@@ -510,6 +514,7 @@ public:
         textCount = 0;
         blitRowCount = 0;
         blitRegionRowCount = 0;
+        drawnTexts.clear();
     }
 
     void fillSprite(uint16_t) { ++fillSpriteCount; }
@@ -523,7 +528,10 @@ public:
     void drawSmoothArc(int16_t, int16_t, int16_t, int16_t, uint32_t, uint32_t, uint16_t, uint16_t, bool) {
         ++drawSmoothArcCount;
     }
-    void drawCenteredText(const char*, int16_t, int16_t, uint8_t, uint8_t, uint16_t, uint16_t) { ++textCount; }
+    void drawCenteredText(const char* text, int16_t, int16_t, uint8_t, uint8_t, uint16_t, uint16_t) {
+        ++textCount;
+        if (text != nullptr) drawnTexts.emplace_back(text);
+    }
     void blitScaledRow(int16_t, int16_t, int16_t, const uint8_t*, int16_t, const uint16_t*, bool, uint8_t) {
         ++blitRowCount;
     }
@@ -545,6 +553,7 @@ public:
     uint32_t textCount = 0;
     uint32_t blitRowCount = 0;
     uint32_t blitRegionRowCount = 0;
+    std::vector<std::string> drawnTexts;
 
 private:
     int16_t width_ = 240;

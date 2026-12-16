@@ -6,6 +6,7 @@
 
 #include "GifPlayer.h"
 #include "GifSlot.h"
+#include "PidCatalog.h"
 #include "PixelIcons.h"
 
 namespace {
@@ -1430,7 +1431,8 @@ uint32_t fnvHash(uint32_t h, uint32_t val) {
 }
 
 uint32_t computeLayoutSignature(const PersonalityOutput& p, const SensorSnapshot& snap,
-                                const DottieConfig& cfg, bool isNight) {
+                                const ObdSnapshot& obd, const DottieConfig& cfg, bool isNight,
+                                const VisualOverlayState* overlay) {
     uint32_t h = 2166136261u;
     h = fnvHash(h, static_cast<uint32_t>(cfg.mode));
     h = fnvHash(h, static_cast<uint32_t>(cfg.theme));
@@ -1446,13 +1448,163 @@ uint32_t computeLayoutSignature(const PersonalityOutput& p, const SensorSnapshot
     const float displaySpeed = std::max(0.0f, useMph ? (snap.speedKmh * 0.621371f) : snap.speedKmh);
     h = fnvHash(h, static_cast<uint32_t>(std::lround(displaySpeed)));
 
-    if (cfg.mode == DisplayMode::WantedPid) {
-        h = fnvHash(h, cfg.speedoShowFace ? 1u : 0u);
-        h = fnvHash(h, (snap.speedKmh >= cfg.highwayThresholdKmh) ? 1u : 0u);
-        h = fnvHash(h, static_cast<uint32_t>(std::lround(clampf(snap.latG, -1.0f, 1.0f) * 40.0f)));
-        h = fnvHash(h, (snap.lonG < -0.25f) ? 1u : 0u);
+    h = fnvHash(h, obd.linkAlive ? 1u : 0u);
+    h = fnvHash(h, static_cast<uint32_t>(cfg.wantedPid));
+    h = fnvHash(h, obd.wantedValid ? 1u : 0u);
+    h = fnvHash(h, static_cast<uint32_t>(std::lround(clampf(obd.wantedValSi, -1000.0f, 20000.0f) * 10.0f)));
+    h = fnvHash(h, static_cast<uint32_t>(obd.dtcCount));
+    h = fnvHash(h, obd.dtcSeq);
+    if (overlay != nullptr) {
+        h = fnvHash(h, overlay->dtcPopupActive ? 1u : 0u);
+        h = fnvHash(h, static_cast<uint32_t>(overlay->dtcPageIndex));
+        h = fnvHash(h, (overlay->toastTitle != nullptr) ? 1u : 0u);
     }
     return h;
+}
+
+void drawDtcBadge(DottieCanvas& spr, int16_t cx, int16_t y, float scale, uint8_t dtcCount, const ThemePalette& pal) {
+    if (dtcCount == 0u) return;
+    const int16_t w = scMin1(76.0f, scale);
+    const int16_t h = scMin1(20.0f, scale);
+    spr.fillSmoothRoundRect(cx - w / 2, y - h / 2, w, h, h / 2, pal.alert, pal.bg);
+    char label[20];
+    std::snprintf(label, sizeof(label), "! %u DTC", static_cast<unsigned>(dtcCount));
+    const uint8_t fs = (scale >= 1.35f) ? 2 : 1;
+    spr.drawCenteredText(label, cx, y, 2, fs, pal.text, pal.alert);
+}
+
+void drawWrappedText(DottieCanvas& spr, const char* text, int16_t cx, int16_t startY, int16_t lineStep,
+                     size_t maxCharsPerLine, uint8_t maxLines, uint8_t font, uint8_t fontScale,
+                     uint16_t fg, uint16_t bg) {
+    if (text == nullptr || text[0] == '\0' || maxCharsPerLine == 0 || maxLines == 0) return;
+    size_t pos = 0;
+    const size_t total = std::strlen(text);
+    for (uint8_t line = 0; line < maxLines && pos < total; ++line) {
+        while (pos < total && text[pos] == ' ') ++pos;
+        if (pos >= total) break;
+        size_t end = std::min(total, pos + maxCharsPerLine);
+        if (end < total && text[end] != ' ') {
+            size_t back = end;
+            while (back > pos && text[back] != ' ') --back;
+            if (back > pos) end = back;
+        }
+        char buf[64]{};
+        const size_t n = std::min<size_t>(end - pos, sizeof(buf) - 1);
+        std::memcpy(buf, text + pos, n);
+        buf[n] = '\0';
+        spr.drawCenteredText(buf, cx, static_cast<int16_t>(startY + static_cast<int16_t>(line) * lineStep),
+                             font, fontScale, fg, bg);
+        pos = end;
+    }
+}
+
+void renderWantedPidScreen(DottieCanvas& spr, const DisplayGeometry& geom, float scale,
+                           const ObdSnapshot& obd, const DottieConfig& cfg, const ThemePalette& pal) {
+    const int16_t cx = geom.width / 2;
+    const int16_t cy = geom.height / 2;
+    const int16_t r = (geom.width < geom.height ? geom.width : geom.height) / 2;
+    const uint8_t fs = (scale >= 1.35f) ? 2 : 1;
+
+    spr.fillSprite(pal.bg);
+    const int16_t rOut = r - scMin1(4.0f, scale);
+    const int16_t rIn = r - scMin1(14.0f, scale);
+    spr.drawSmoothArc(cx, cy, rOut, rIn, 45u, 315u, pal.track, pal.bg, true);
+
+    const PidMeta* meta = PidCatalog::findById(cfg.wantedPid);
+    const char* title = (meta != nullptr) ? meta->shortName : "PID";
+    spr.drawCenteredText(title, cx, cy - sc(56.0f, scale), 4, fs, pal.muted, pal.bg);
+
+    const bool imperial = (cfg.speedUnit == SpeedUnit::Mph);
+    if (!obd.linkAlive) {
+        spr.drawCenteredText("OBD LINK", cx, cy - sc(6.0f, scale), 4, fs, pal.warn, pal.bg);
+        spr.drawCenteredText("DISCONNECTED", cx, cy + sc(18.0f, scale), 2, fs, pal.muted, pal.bg);
+    } else if (!obd.wantedValid || meta == nullptr) {
+        const char* statusMsg = (std::strcmp(obd.elmState, "ready") == 0) ? "UNSUPPORTED" : "CONNECTING...";
+        spr.drawCenteredText(statusMsg, cx, cy, 4, fs, pal.warn, pal.bg);
+    } else {
+        const float dispVal = PidCatalog::toDisplayValue(meta->id, obd.wantedValSi, imperial);
+        const char* unit = PidCatalog::unitLabel(meta->id, imperial);
+        const float span = std::max(0.001f, meta->maxVal - meta->minVal);
+        const float norm = clampf((obd.wantedValSi - meta->minVal) / span, 0.0f, 1.0f);
+        const uint32_t sweep = static_cast<uint32_t>(std::lround(norm * 270.0f));
+        const bool isWarn = meta->warnLow ? (obd.wantedValSi <= meta->warnVal) : (obd.wantedValSi >= meta->warnVal);
+        const uint16_t arcColor = isWarn ? pal.alert : pal.accent;
+        if (sweep > 0u) {
+            spr.drawSmoothArc(cx, cy, rOut, rIn, 45u, 45u + sweep, arcColor, pal.bg, true);
+        }
+
+        char valBuf[20];
+        if (meta->decimals == 0) {
+            std::snprintf(valBuf, sizeof(valBuf), "%.0f", dispVal);
+        } else {
+            std::snprintf(valBuf, sizeof(valBuf), "%.1f", dispVal);
+        }
+        spr.drawCenteredText(valBuf, cx, cy - sc(4.0f, scale), 6, fs, pal.text, pal.bg);
+        spr.drawCenteredText(unit, cx, cy + sc(32.0f, scale), 4, fs, pal.accent, pal.bg);
+    }
+
+    if (obd.dtcCount > 0u) {
+        drawDtcBadge(spr, cx, cy + sc(66.0f, scale), scale, obd.dtcCount, pal);
+    } else {
+        const uint16_t dotCol = obd.linkAlive ? ((std::strcmp(obd.elmState, "ready") == 0) ? 0x07E0u : pal.warn) : pal.alert;
+        spr.fillSmoothCircle(cx, cy + sc(70.0f, scale), scMin1(5.0f, scale), dotCol, pal.bg);
+    }
+}
+
+void renderDtcScreen(DottieCanvas& spr, const DisplayGeometry& geom, float scale,
+                     const ObdSnapshot& obd, uint8_t pageIdx, const ThemePalette& pal) {
+    const int16_t cx = geom.width / 2;
+    const int16_t cy = geom.height / 2;
+    const int16_t r = (geom.width < geom.height ? geom.width : geom.height) / 2;
+    const uint8_t fs = (scale >= 1.35f) ? 2 : 1;
+
+    spr.fillSprite(pal.bg);
+    const int16_t rOut = r - scMin1(4.0f, scale);
+    const int16_t rIn = r - scMin1(10.0f, scale);
+
+    if (obd.dtcCount == 0u) {
+        drawFullRingTrack(spr, cx, cy, rOut, rIn, 0x07E0u, pal.bg);
+        spr.drawCenteredText("ALL CLEAR", cx, cy - sc(10.0f, scale), 4, fs, 0x07E0u, pal.bg);
+        spr.drawCenteredText("NO FAULTS", cx, cy + sc(20.0f, scale), 2, fs, pal.muted, pal.bg);
+        return;
+    }
+
+    const uint8_t idx = pageIdx % obd.dtcCount;
+    const ObdDtcEntry& dtc = obd.dtcs[idx];
+    const bool isConfirmed = (dtc.status != 'P');
+    const uint16_t sevCol = isConfirmed ? pal.alert : pal.warn;
+    drawFullRingTrack(spr, cx, cy, rOut, rIn, sevCol, pal.bg);
+
+    const int16_t pillW = scMin1(104.0f, scale);
+    const int16_t pillH = scMin1(22.0f, scale);
+    spr.fillSmoothRoundRect(cx - pillW / 2, cy - sc(64.0f, scale) - pillH / 2, pillW, pillH, pillH / 2, sevCol, pal.bg);
+    spr.drawCenteredText(isConfirmed ? "CONFIRMED" : "PENDING", cx, cy - sc(64.0f, scale), 2, fs,
+                         isConfirmed ? pal.text : pal.bg, sevCol);
+
+    spr.drawCenteredText(dtc.code, cx, cy - sc(28.0f, scale), 4, fs, pal.text, pal.bg);
+    drawWrappedText(spr, dtc.desc, cx, cy + sc(6.0f, scale), scMin1(18.0f, scale),
+                    24u, 3u, 2, fs, pal.text, pal.bg);
+
+    char pageBuf[16];
+    std::snprintf(pageBuf, sizeof(pageBuf), "%u / %u", static_cast<unsigned>(idx + 1u),
+                  static_cast<unsigned>(obd.dtcCount));
+    spr.drawCenteredText(pageBuf, cx, cy + sc(74.0f, scale), 2, fs, pal.muted, pal.bg);
+}
+
+void renderToastScreen(DottieCanvas& spr, const DisplayGeometry& geom, float scale,
+                       const VisualOverlayState& ov, const ThemePalette& pal) {
+    const int16_t cx = geom.width / 2;
+    const int16_t cy = geom.height / 2;
+    const int16_t r = (geom.width < geom.height ? geom.width : geom.height) / 2;
+    const uint8_t fs = (scale >= 1.35f) ? 2 : 1;
+    const uint16_t ringCol = ov.toastError ? pal.alert : pal.accent;
+
+    spr.fillSprite(pal.bg);
+    drawFullRingTrack(spr, cx, cy, r - scMin1(4.0f, scale), r - scMin1(10.0f, scale), ringCol, pal.bg);
+    spr.drawCenteredText(ov.toastTitle ? ov.toastTitle : "", cx, cy - sc(10.0f, scale), 4, fs, pal.text, pal.bg);
+    if (ov.toastDetail != nullptr && ov.toastDetail[0] != '\0') {
+        spr.drawCenteredText(ov.toastDetail, cx, cy + sc(22.0f, scale), 2, fs, pal.muted, pal.bg);
+    }
 }
 
 uint32_t computeRingSignature(const PersonalityOutput& p, const SensorSnapshot& snap) {
@@ -1470,15 +1622,42 @@ uint32_t computeRingSignature(const PersonalityOutput& p, const SensorSnapshot& 
 DirtyRect Renderer::renderFrame(DottieCanvas& spr, const PersonalityOutput& p, const SensorSnapshot& snap,
                                 const DottieConfig& cfg, bool isNight, uint32_t nowMs,
                                 GifPlayer* gifPlayer) {
-    const int16_t w = spr.width();
-    const int16_t h = spr.height();
+    return renderFrame(spr, p, snap, ObdSnapshot{}, cfg, isNight, nowMs, gifPlayer, nullptr);
+}
+
+DirtyRect Renderer::renderFrame(DottieCanvas& spr, const PersonalityOutput& p, const SensorSnapshot& snap,
+                                const ObdSnapshot& obd, const DottieConfig& cfg, bool isNight, uint32_t nowMs,
+                                GifPlayer* gifPlayer, const VisualOverlayState* overlay) {
+    const DisplayGeometry geom = DisplayGeometry::fromCanvas(spr);
+    const int16_t w = geom.width;
+    const int16_t h = geom.height;
     const int16_t cx = w / 2;
     const int16_t cy = h / 2;
     const int16_t r = (w < h ? w : h) / 2;
     const float scale = static_cast<float>(w) / 240.0f;
 
     const ThemePalette pal = paletteFor(cfg, isNight);
-    const uint32_t layoutSig = computeLayoutSignature(p, snap, cfg, isNight);
+    if (overlay != nullptr && overlay->toastTitle != nullptr) {
+        renderToastScreen(spr, geom, scale, *overlay, pal);
+        hudCacheValid_ = false;
+        return {0, 0, w, h, true, false, false, 0, 0};
+    }
+
+    if ((overlay != nullptr && overlay->dtcPopupActive) || cfg.mode == DisplayMode::DtcViewer) {
+        const uint32_t layoutSig = computeLayoutSignature(p, snap, obd, cfg, isNight, overlay);
+        if (hudCacheValid_ && layoutSig == lastLayoutSig_ && !lastFrameWasGif_ && !lastFrameWasMiniGif_) {
+            return {0, 0, 0, 0, false, true, false, 0, 0};
+        }
+        const uint8_t pageIdx = (overlay != nullptr) ? overlay->dtcPageIndex : 0u;
+        renderDtcScreen(spr, geom, scale, obd, pageIdx, pal);
+        hudCacheValid_ = true;
+        lastLayoutSig_ = layoutSig;
+        lastFrameWasGif_ = false;
+        lastFrameWasMiniGif_ = false;
+        return {0, 0, w, h, true, false, false, 0, 0};
+    }
+
+    const uint32_t layoutSig = computeLayoutSignature(p, snap, obd, cfg, isNight, overlay);
     const uint32_t ringSig = computeRingSignature(p, snap);
     const int16_t ringIn = r - scMin1(10.0f, scale);
 
@@ -1523,85 +1702,24 @@ DirtyRect Renderer::renderFrame(DottieCanvas& spr, const PersonalityOutput& p, c
     }
     lastGifSpeedPill_ = false;
 
-    if (cfg.mode == DisplayMode::WantedPid && cfg.speedoShowFace && cfg.faceStyle == FaceStyle::CustomGif &&
-        gifPlayer != nullptr) {
-        const int16_t miniSize = scMin1(60.0f, scale);
-        const int16_t miniX = cx - miniSize / 2;
-        const int16_t miniY = cy - sc(50.0f, scale) - miniSize / 2;
-        const GifTargetRect miniRect{miniX, miniY, miniSize, miniSize, true};
-        const char* primarySlot = GifSlot::primarySlotFor(p.state, p.mood, p.danceVariant);
+    const bool needFull = !hudCacheValid_ || (layoutSig != lastLayoutSig_) || lastFrameWasGif_ || lastFrameWasMiniGif_;
+    const bool ringDirty = (ringSig != lastRingSig_) || animatedRing;
+    lastFrameWasGif_ = false;
+    lastFrameWasMiniGif_ = false;
 
-        const bool needFullDial = !hudCacheValid_ || (layoutSig != lastLayoutSig_) || lastFrameWasGif_;
-        const bool bgChanged = !lastFrameWasMiniGif_ || (pal.bg != lastMiniGifBg_);
-
-        if (!needFullDial && lastFrameWasMiniGif_ && !bgChanged) {
-            bool gifFrameDrawn = false;
-            const bool gifRendered = gifPlayer->renderToRegion(
-                spr, primarySlot, pal.bg, nowMs, miniRect, cfg.gifPack, false, &gifFrameDrawn);
-            if (gifRendered) {
-                lastRingSig_ = ringSig;
-                if (!gifFrameDrawn) {
-                    return {0, 0, 0, 0, false, true, false, 0, 0};
-                }
-                return {miniX, miniY, miniSize, miniSize, false, false, false, 0, 0};
-            }
+    if (cfg.mode == DisplayMode::WantedPid) {
+        if (!needFull) {
+            return {0, 0, 0, 0, false, true, false, 0, 0};
         }
-
-        const bool preserveMini = lastFrameWasMiniGif_ && !bgChanged && !lastFrameWasGif_ && hudCacheValid_;
-        if (preserveMini) {
-            fillSpriteExceptRect(spr, miniX, miniY, miniSize, miniSize, pal.bg);
-        } else {
-            spr.fillSprite(pal.bg);
-        }
-        renderSpeedometer(spr, cx, cy, r, scale, p, snap, cfg, pal, nowMs, false);
-
-        bool gifFrameDrawn = false;
-        const bool gifRendered = gifPlayer->renderToRegion(
-            spr, primarySlot, pal.bg, nowMs, miniRect, cfg.gifPack, !preserveMini, &gifFrameDrawn);
-        if (gifRendered) {
-            lastFrameWasGif_ = false;
-            lastFrameWasMiniGif_ = true;
-            lastMiniGifBg_ = pal.bg;
-            hudCacheValid_ = true;
-            lastLayoutSig_ = layoutSig;
-            lastRingSig_ = ringSig;
-            return {0, 0, w, h, true, false, false, 0, 0};
-        }
-
-        if (preserveMini) {
-            spr.fillRect(miniX, miniY, miniSize, miniSize, pal.bg);
-        }
-        drawDottieFace(spr, cx, cy - sc(46.0f, scale), scale * 0.44f, p, pal, FaceStyle::Anime, nowMs, false,
-                       cfg.theme == ThemeId::Custom);
-        lastFrameWasGif_ = false;
-        lastFrameWasMiniGif_ = false;
+        renderWantedPidScreen(spr, geom, scale, obd, cfg, pal);
         hudCacheValid_ = true;
         lastLayoutSig_ = layoutSig;
         lastRingSig_ = ringSig;
         return {0, 0, w, h, true, false, false, 0, 0};
     }
 
-    const bool needFull = !hudCacheValid_ || (layoutSig != lastLayoutSig_) || lastFrameWasGif_ || lastFrameWasMiniGif_;
-    const bool ringDirty = (ringSig != lastRingSig_) || animatedRing;
-    lastFrameWasGif_ = false;
-    lastFrameWasMiniGif_ = false;
-
     if (!needFull) {
-        if (cfg.mode == DisplayMode::WantedPid) {
-            if (!cfg.speedoShowFace) {
-                return {0, 0, 0, 0, false, true, false, 0, 0};
-            }
-            const int16_t rx = sc(76.0f, scale);
-            const int16_t ry = sc(48.0f, scale);
-            const int16_t rw = sc(88.0f, scale);
-            const int16_t rh = sc(50.0f, scale);
-            spr.fillRect(rx, ry, rw, rh, pal.bg);
-            const FaceStyle dialFaceStyle = (cfg.faceStyle == FaceStyle::CustomGif) ? FaceStyle::Anime : cfg.faceStyle;
-            drawDottieFace(spr, cx, cy - sc(46.0f, scale), scale * 0.44f, p, pal, dialFaceStyle, nowMs, false,
-                           cfg.theme == ThemeId::Custom);
-            lastRingSig_ = ringSig;
-            return {rx, ry, rw, rh, false, false, false, 0, 0};
-        } else {
+        {
             const int16_t rx = sc(40.0f, scale);
             const int16_t ry = sc(50.0f, scale);
             const int16_t rw = sc(160.0f, scale);
@@ -1621,10 +1739,12 @@ DirtyRect Renderer::renderFrame(DottieCanvas& spr, const PersonalityOutput& p, c
     }
 
     if (cfg.mode == DisplayMode::WantedPid) {
-        spr.fillSprite(pal.bg);
-        renderSpeedometer(spr, cx, cy, r, scale, p, snap, cfg, pal, nowMs, cfg.speedoShowFace);
+        renderWantedPidScreen(spr, geom, scale, obd, cfg, pal);
     } else {
         renderCompanion(spr, cx, cy, r, scale, p, snap, cfg, pal, nowMs);
+        if (obd.dtcCount > 0u) {
+            drawDtcBadge(spr, cx, cy + sc(66.0f, scale), scale, obd.dtcCount, pal);
+        }
     }
 
     hudCacheValid_ = true;

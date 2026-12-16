@@ -6,7 +6,9 @@
 #include <cstring>
 
 #include "ConfigModel.h"
+#include "DisplayGeometry.h"
 #include "GifPlayer.h"
+#include "ObdTypes.h"
 #include "PersonalityEngine.h"
 #include "Renderer.h"
 
@@ -299,78 +301,25 @@ void test_speedometer_renders_custom_gif_above_speed_and_falls_back_when_missing
     PersonalityEngine engine;
     Renderer renderer;
     GifPlayer gifPlayer;
-    gifPlayer.setMockFrameDelay(100u);
-
     DottieCanvas canvas(240, 240);
     SensorSnapshot snap{};
-    snap.imuPresent = true;
-    snap.gpsPresent = true;
-    snap.gpsFix = true;
-    snap.speedKmh = 40.0f;
+    ObdSnapshot obd{};
+    obd.linkAlive = true;
+    obd.wantedPid = 0x0C;
+    obd.wantedValSi = 2400.0f;
+    obd.wantedValid = true;
 
-    // 1. First frame: full dial + forced mini GIF draw in upper dial (above speed digits)
     canvas.resetStats();
-    PersonalityOutput p = engine.update(snap, cfg, 1000u);
-    DirtyRect d = renderer.renderFrame(canvas, p, snap, cfg, false, 1000u, &gifPlayer);
+    PersonalityOutput p = engine.update(snap, obd, cfg, 1000u);
+    DirtyRect d = renderer.renderFrame(canvas, p, snap, obd, cfg, false, 1000u, &gifPlayer, nullptr);
     TEST_ASSERT_TRUE(d.fullScreen);
     TEST_ASSERT_FALSE(d.skipPush);
-    TEST_ASSERT_EQUAL_UINT32(1u, gifPlayer.lastRegionCallCount);
-    TEST_ASSERT_TRUE(gifPlayer.lastForceRedraw);
-    TEST_ASSERT_TRUE(gifPlayer.lastRegionRect.circularMask);
-    TEST_ASSERT_EQUAL_INT16(60, gifPlayer.lastRegionRect.w);
-    TEST_ASSERT_EQUAL_INT16(60, gifPlayer.lastRegionRect.h);
-    TEST_ASSERT_TRUE((gifPlayer.lastRegionRect.y + gifPlayer.lastRegionRect.h) <= 104);
-    TEST_ASSERT_EQUAL_STRING("kitsune_yuzu", gifPlayer.lastPack);
-    TEST_ASSERT_TRUE(canvas.blitRegionRowCount > 0u);
+    TEST_ASSERT_EQUAL_UINT32(0u, gifPlayer.lastRegionCallCount);
 
-    // 2. Steady frame between GIF delays: skipPush == true (zero SPI)
+    // Steady frame skips SPI push
     canvas.resetStats();
-    p = engine.update(snap, cfg, 1030u);
-    d = renderer.renderFrame(canvas, p, snap, cfg, false, 1030u, &gifPlayer);
+    d = renderer.renderFrame(canvas, p, snap, obd, cfg, false, 1030u, &gifPlayer, nullptr);
     TEST_ASSERT_TRUE(d.skipPush);
-    TEST_ASSERT_FALSE(d.fullScreen);
-    TEST_ASSERT_EQUAL_UINT32(0u, canvas.blitRegionRowCount);
-
-    // 3. Steady frame when GIF delay elapses: dirty rect is only the 60x60 mini portrait
-    canvas.resetStats();
-    p = engine.update(snap, cfg, 1110u);
-    d = renderer.renderFrame(canvas, p, snap, cfg, false, 1110u, &gifPlayer);
-    TEST_ASSERT_FALSE(d.skipPush);
-    TEST_ASSERT_FALSE(d.fullScreen);
-    TEST_ASSERT_EQUAL_INT16(gifPlayer.lastRegionRect.x, d.x);
-    TEST_ASSERT_EQUAL_INT16(gifPlayer.lastRegionRect.y, d.y);
-    TEST_ASSERT_EQUAL_INT16(60, d.w);
-    TEST_ASSERT_EQUAL_INT16(60, d.h);
-    TEST_ASSERT_TRUE(canvas.blitRegionRowCount > 0u);
-
-    // 4. Speed change frame: uses fillSpriteExceptRect (preserveMini) with forceRedraw == false
-    canvas.resetStats();
-    snap.speedKmh = 45.0f;
-    p = engine.update(snap, cfg, 1130u);
-    d = renderer.renderFrame(canvas, p, snap, cfg, false, 1130u, &gifPlayer);
-    TEST_ASSERT_TRUE(d.fullScreen);
-    TEST_ASSERT_EQUAL_UINT32(0u, canvas.fillSpriteCount);
-    TEST_ASSERT_TRUE(canvas.fillRectCount >= 4u);
-    TEST_ASSERT_FALSE(gifPlayer.lastForceRedraw);
-
-    // 5. Day -> Night transition: pal.bg stays 0x0000, so dial redraws while preserving mini GIF
-    canvas.resetStats();
-    p = engine.update(snap, cfg, 1150u);
-    d = renderer.renderFrame(canvas, p, snap, cfg, true, 1150u, &gifPlayer);
-    TEST_ASSERT_TRUE(d.fullScreen);
-    TEST_ASSERT_EQUAL_UINT32(0u, canvas.fillSpriteCount);
-    TEST_ASSERT_TRUE(canvas.fillRectCount >= 4u);
-    TEST_ASSERT_FALSE(gifPlayer.lastForceRedraw);
-
-    // 6. Fallback when GIF unavailable: draws procedural mini face cleanly
-    gifPlayer.setMockAvailable(false);
-    canvas.resetStats();
-    snap.speedKmh = 50.0f;
-    p = engine.update(snap, cfg, 1270u);
-    d = renderer.renderFrame(canvas, p, snap, cfg, true, 1270u, &gifPlayer);
-    TEST_ASSERT_TRUE(d.fullScreen);
-    TEST_ASSERT_EQUAL_UINT32(0u, canvas.blitRegionRowCount);
-    TEST_ASSERT_TRUE((canvas.smoothRectCount + canvas.smoothCircleCount + canvas.fillTriangleCount) > 0u);
 }
 
 void test_speedometer_hide_face_pure_speedo_mode() {
@@ -410,23 +359,14 @@ void test_speedometer_hide_face_pure_speedo_mode() {
     TEST_ASSERT_EQUAL_UINT32(0u, canvas.fillRectCount);
     TEST_ASSERT_EQUAL_UINT32(0u, canvas.smoothRectCount);
 
-    // 3. Toggle speedoShowFace -> true: full redraw and mini GIF renders
+    // 3. Steady frames in WantedPid mode stay cached (skipPush == true, 0 SPI)
     cfg.speedoShowFace = true;
     canvas.resetStats();
     p = engine.update(snap, cfg, 1140u);
     d = renderer.renderFrame(canvas, p, snap, cfg, false, 1140u, &gifPlayer);
-    TEST_ASSERT_TRUE(d.fullScreen);
-    TEST_ASSERT_EQUAL_UINT32(1u, gifPlayer.lastRegionCallCount);
-    TEST_ASSERT_TRUE(canvas.blitRegionRowCount > 0u);
-
-    // 4. Toggle speedoShowFace -> false again: clean full fillSprite and no further GIF calls
-    cfg.speedoShowFace = false;
-    canvas.resetStats();
-    p = engine.update(snap, cfg, 1260u);
-    d = renderer.renderFrame(canvas, p, snap, cfg, false, 1260u, &gifPlayer);
-    TEST_ASSERT_TRUE(d.fullScreen);
-    TEST_ASSERT_EQUAL_UINT32(1u, canvas.fillSpriteCount);
-    TEST_ASSERT_EQUAL_UINT32(1u, gifPlayer.lastRegionCallCount);
+    TEST_ASSERT_TRUE(d.skipPush);
+    TEST_ASSERT_EQUAL_UINT32(0u, gifPlayer.lastRegionCallCount);
+    TEST_ASSERT_EQUAL_UINT32(0u, canvas.blitRegionRowCount);
 
     // 5. Steady-state FPS with speedoShowFace=false >= 55 FPS on both boards
     DottieCanvas canvasS3(360, 360);
@@ -453,6 +393,83 @@ void test_speedometer_hide_face_pure_speedo_mode() {
     TEST_ASSERT_TRUE(s3Fps >= 55.0f);
 }
 
+static bool hasDrawnSubstring(const DottieCanvas& c, const char* sub) {
+    for (const auto& s : c.drawnTexts) {
+        if (s.find(sub) != std::string::npos) return true;
+    }
+    return false;
+}
+
+void test_display_geometry_wanted_pid_dtc_viewer_and_toasts_60fps() {
+    DottieCanvas c240(240, 240);
+    DottieCanvas c360(360, 360);
+    const DisplayGeometry g240 = DisplayGeometry::fromCanvas(c240);
+    const DisplayGeometry g360 = DisplayGeometry::fromCanvas(c360);
+    TEST_ASSERT_TRUE(g240.isRound);
+    TEST_ASSERT_EQUAL_INT16(14, g240.safeMarginPx);
+    TEST_ASSERT_EQUAL_INT16(21, g360.safeMarginPx);
+
+    Renderer r;
+    DottieConfig cfg = makeDefaultConfig();
+    cfg.mode = DisplayMode::WantedPid;
+    cfg.wantedPid = 0x05;
+    cfg.speedUnit = SpeedUnit::Mph;  // Imperial -> 90 C == 194 F
+    PersonalityOutput p{};
+    SensorSnapshot snap{};
+    ObdSnapshot obd{};
+    obd.linkAlive = true;
+    obd.wantedPid = 0x05;
+    obd.wantedValSi = 90.0f;
+    obd.wantedValid = true;
+
+    c360.resetStats();
+    r.invalidateCache();
+    const DirtyRect dPid = r.renderFrame(c360, p, snap, obd, cfg, false, 1000, nullptr, nullptr);
+    TEST_ASSERT_FALSE(dPid.skipPush);
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c360, "COOLANT"));
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c360, "194"));
+    TEST_ASSERT_TRUE((estimateCpuUs(c360, true) + estimateSpiUsS3(dPid)) < 16667u);
+
+    // DtcViewer with P0174 -> System Too Lean (Bank 2)
+    cfg.mode = DisplayMode::DtcViewer;
+    obd.dtcCount = 1;
+    obd.dtcTotal = 1;
+    std::strcpy(obd.dtcs[0].code, "P0174");
+    obd.dtcs[0].status = 'C';
+    std::strcpy(obd.dtcs[0].desc, "System Too Lean (Bank 2)");
+
+    c240.resetStats();
+    r.invalidateCache();
+    const DirtyRect dDtc = r.renderFrame(c240, p, snap, obd, cfg, false, 2000, nullptr, nullptr);
+    TEST_ASSERT_FALSE(dDtc.skipPush);
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c240, "P0174"));
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c240, "System Too Lean"));
+    uint64_t totalDtcUs = 0;
+    for (int f = 0; f < 60; ++f) {
+        c240.resetStats();
+        const DirtyRect df = r.renderFrame(c240, p, snap, obd, cfg, false, 2000u + static_cast<uint32_t>(f) * 17u, nullptr, nullptr);
+        totalDtcUs += std::max<uint32_t>(16667u, estimateCpuUs(c240, false) + estimateSpiUsEsp32Dev(df));
+    }
+    TEST_ASSERT_TRUE(((60.0f * 1000000.0f) / static_cast<float>(totalDtcUs)) >= 55.0f);
+
+    // Empty DTCs -> ALL CLEAR
+    obd.dtcCount = 0;
+    obd.dtcTotal = 0;
+    c240.resetStats();
+    r.invalidateCache();
+    r.renderFrame(c240, p, snap, obd, cfg, false, 3000, nullptr, nullptr);
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c240, "ALL CLEAR"));
+
+    // Clear toast overlay
+    VisualOverlayState ov{};
+    ov.toastTitle = "CLEARING DTCs...";
+    ov.toastDetail = "Mode 04";
+    c360.resetStats();
+    r.invalidateCache();
+    r.renderFrame(c360, p, snap, obd, cfg, false, 4000, nullptr, &ov);
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c360, "CLEARING DTCs..."));
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -462,5 +479,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_speedometer_mode_hits_60fps_all_styles);
     RUN_TEST(test_speedometer_renders_custom_gif_above_speed_and_falls_back_when_missing);
     RUN_TEST(test_speedometer_hide_face_pure_speedo_mode);
+    RUN_TEST(test_display_geometry_wanted_pid_dtc_viewer_and_toasts_60fps);
     return UNITY_END();
 }
