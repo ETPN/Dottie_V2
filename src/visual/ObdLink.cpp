@@ -48,6 +48,9 @@ void ObdLink::queueCommand(const char* op) {
 }
 
 void ObdLink::queueConfig(const DottieConfig& cfg) {
+    if (cfg.wantedPid != snap_.wantedPid) {
+        snap_.wantedValid = false;
+    }
     ObdCfgMsg msg{};
     msg.pid = cfg.wantedPid;
     copyStr(msg.btName, sizeof(msg.btName), cfg.btName);

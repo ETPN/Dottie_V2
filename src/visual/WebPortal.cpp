@@ -2249,10 +2249,11 @@ void WebPortal::handleGetObd() {
 
     const bool imperial = (cfg_->speedUnit == SpeedUnit::Mph);
     const PidMeta* meta = PidCatalog::findById(cfg_->wantedPid);
+    const bool pidMatch = runtimeObd_.wantedValid && (runtimeObd_.wantedPid == cfg_->wantedPid);
     doc["wantedName"] = meta ? meta->shortName : "PID";
-    doc["wantedVal"] = meta ? PidCatalog::toDisplayValue(meta->id, runtimeObd_.wantedValSi, imperial) : 0.0f;
+    doc["wantedVal"] = (meta && pidMatch) ? PidCatalog::toDisplayValue(meta->id, runtimeObd_.wantedValSi, imperial) : 0.0f;
     doc["wantedUnit"] = PidCatalog::unitLabel(cfg_->wantedPid, imperial);
-    doc["wantedValid"] = runtimeObd_.wantedValid;
+    doc["wantedValid"] = pidMatch;
     doc["sup"] = runtimeObd_.supportedMask;
     doc["mil"] = runtimeObd_.milOn;
     doc["dtcTotal"] = runtimeObd_.dtcTotal;

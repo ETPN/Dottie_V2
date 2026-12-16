@@ -468,6 +468,26 @@ void test_display_geometry_wanted_pid_dtc_viewer_and_toasts_60fps() {
     r.invalidateCache();
     r.renderFrame(c360, p, snap, obd, cfg, false, 4000, nullptr, &ov);
     TEST_ASSERT_TRUE(hasDrawnSubstring(c360, "CLEARING DTCs..."));
+
+    // Important #1 & #2: PID mismatch must not show old PID value, and elmState init->ready must invalidate cache
+    cfg.mode = DisplayMode::WantedPid;
+    cfg.wantedPid = 0x05;
+    obd.linkAlive = true;
+    obd.wantedPid = 0x0C;  // stale RPM
+    obd.wantedValSi = 2400.0f;
+    obd.wantedValid = true;
+    std::strcpy(obd.elmState, "init");
+    c360.resetStats();
+    r.invalidateCache();
+    r.renderFrame(c360, p, snap, obd, cfg, false, 5000, nullptr, nullptr);
+    TEST_ASSERT_FALSE(hasDrawnSubstring(c360, "2400"));
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c360, "CONNECTING"));
+
+    std::strcpy(obd.elmState, "ready");
+    c360.resetStats();
+    const DirtyRect dReady = r.renderFrame(c360, p, snap, obd, cfg, false, 5020, nullptr, nullptr);
+    TEST_ASSERT_FALSE(dReady.skipPush);
+    TEST_ASSERT_TRUE(hasDrawnSubstring(c360, "UNSUPPORTED"));
 }
 
 int main(int argc, char** argv) {

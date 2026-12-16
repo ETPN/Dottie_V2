@@ -1450,7 +1450,9 @@ uint32_t computeLayoutSignature(const PersonalityOutput& p, const SensorSnapshot
     h = fnvHash(h, static_cast<uint32_t>(std::lround(displaySpeed)));
 
     h = fnvHash(h, obd.linkAlive ? 1u : 0u);
+    h = fnvHash(h, (std::strcmp(obd.elmState, "ready") == 0) ? 1u : 0u);
     h = fnvHash(h, static_cast<uint32_t>(cfg.wantedPid));
+    h = fnvHash(h, static_cast<uint32_t>(obd.wantedPid));
     h = fnvHash(h, obd.wantedValid ? 1u : 0u);
     h = fnvHash(h, static_cast<uint32_t>(std::lround(clampf(obd.wantedValSi, -1000.0f, 20000.0f) * 10.0f)));
     h = fnvHash(h, static_cast<uint32_t>(obd.dtcCount));
@@ -1516,10 +1518,11 @@ void renderWantedPidScreen(DottieCanvas& spr, const DisplayGeometry& geom, float
     spr.drawCenteredText(title, cx, cy - sc(56.0f, scale), 4, fs, pal.muted, pal.bg);
 
     const bool imperial = (cfg.speedUnit == SpeedUnit::Mph);
+    const bool pidMatches = (obd.wantedPid == cfg.wantedPid);
     if (!obd.linkAlive) {
         spr.drawCenteredText("OBD LINK", cx, cy - sc(6.0f, scale), 4, fs, pal.warn, pal.bg);
         spr.drawCenteredText("DISCONNECTED", cx, cy + sc(18.0f, scale), 2, fs, pal.muted, pal.bg);
-    } else if (!obd.wantedValid || meta == nullptr) {
+    } else if (!obd.wantedValid || !pidMatches || meta == nullptr) {
         const char* statusMsg = (std::strcmp(obd.elmState, "ready") == 0) ? "UNSUPPORTED" : "CONNECTING...";
         spr.drawCenteredText(statusMsg, cx, cy, 4, fs, pal.warn, pal.bg);
     } else {

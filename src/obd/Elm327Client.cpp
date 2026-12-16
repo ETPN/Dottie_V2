@@ -162,6 +162,9 @@ void Elm327Client::update(uint32_t nowMs) {
 
     if (phase_ == Phase::SettleMode04) {
         if ((nowMs - settleStartMs_) >= kSettleMode04Ms) {
+            confirmedCount_ = 0;
+            pendingCount_ = 0;
+            dtcMil_ = false;
             sendCommand("0101", Phase::PollMil0101, kTimeoutDtcMs, nowMs);
         }
         return;
@@ -197,16 +200,21 @@ void Elm327Client::update(uint32_t nowMs) {
 void Elm327Client::handleTimeout(uint32_t nowMs) {
     ++consecutiveErrors_;
     setError("ELM Timeout");
-    if (phase_ == Phase::InitCmd || phase_ == Phase::Probe0100) {
+    if (state_ != ElmState::Ready) {
         if (consecutiveErrors_ >= 3) {
             state_ = ElmState::Error;
             startInit(nowMs);
             return;
         }
-        // Retry current init step
         if (phase_ == Phase::InitCmd) {
             const uint32_t to = (initStep_ == 0) ? kTimeoutAtzMs : ((initStep_ == kInitCmdCount - 1) ? kTimeoutSearchMs : kTimeoutPidMs);
             sendCommand(kInitCmds[initStep_], Phase::InitCmd, to, nowMs);
+        } else if (phase_ == Phase::Probe0120) {
+            sendCommand("0120", Phase::Probe0120, kTimeoutPidMs, nowMs);
+        } else if (phase_ == Phase::Probe0140) {
+            sendCommand("0140", Phase::Probe0140, kTimeoutPidMs, nowMs);
+        } else if (phase_ == Phase::ProbeProto) {
+            sendCommand("ATDP", Phase::ProbeProto, kTimeoutPidMs, nowMs);
         } else {
             sendCommand("0100", Phase::Probe0100, kTimeoutSearchMs, nowMs);
         }
@@ -375,6 +383,13 @@ void Elm327Client::handleResponse(const char* raw, uint32_t nowMs) {
             startInit(nowMs);
             return;
         }
+        if (state_ != ElmState::Ready) {
+            if (phase_ == Phase::Probe0120) sendCommand("0120", Phase::Probe0120, kTimeoutPidMs, nowMs);
+            else if (phase_ == Phase::Probe0140) sendCommand("0140", Phase::Probe0140, kTimeoutPidMs, nowMs);
+            else if (phase_ == Phase::ProbeProto) sendCommand("ATDP", Phase::ProbeProto, kTimeoutPidMs, nowMs);
+            else sendCommand("0100", Phase::Probe0100, kTimeoutSearchMs, nowMs);
+            return;
+        }
         phase_ = Phase::ReadyIdle;
         return;
     }
@@ -423,16 +438,20 @@ void Elm327Client::handleResponse(const char* raw, uint32_t nowMs) {
 
         case Phase::PollMode03:
             if (st == ElmParseStatus::Ok && len >= 3 && bytes[0] == 0x43) {
-                const bool canCount = isCan || ((len >= 4) && ((len - 2) % 2 == 0) && (bytes[1] <= 8));
+                const bool canCount = isCan || ((len >= 4) && ((len - 2) % 2 == 0) && (bytes[1] <= 3));
                 confirmedCount_ = DtcDecoder::parseModeBytes(0x43, bytes, len, canCount, confirmedBuf_, 16);
+            } else if (st == ElmParseStatus::NoData || (st == ElmParseStatus::Ok && len == 2 && bytes[0] == 0x43)) {
+                confirmedCount_ = 0;
             }
             sendCommand("07", Phase::PollMode07, kTimeoutDtcMs, nowMs);
             return;
 
         case Phase::PollMode07:
             if (st == ElmParseStatus::Ok && len >= 3 && bytes[0] == 0x47) {
-                const bool canCount = isCan || ((len >= 4) && ((len - 2) % 2 == 0) && (bytes[1] <= 8));
+                const bool canCount = isCan || ((len >= 4) && ((len - 2) % 2 == 0) && (bytes[1] <= 3));
                 pendingCount_ = DtcDecoder::parseModeBytes(0x47, bytes, len, canCount, pendingBuf_, 16);
+            } else if (st == ElmParseStatus::NoData || (st == ElmParseStatus::Ok && len == 2 && bytes[0] == 0x47)) {
+                pendingCount_ = 0;
             }
             finalizeDtcCycle();
             phase_ = Phase::ReadyIdle;

@@ -7,10 +7,12 @@
 #include <cstdio>
 #include <cstring>
 #include <freertos/FreeRTOS.h>
+#include <freertos/portmacro.h>
 #include <freertos/task.h>
 
 namespace {
 
+portMUX_TYPE gBtMux = portMUX_INITIALIZER_UNLOCKED;
 BluetoothSerial gSerialBt;
 constexpr const char* kFallbackNames[] = {"OBDII", "OBD-II", "V-LINK", "ELM327", "OBD2"};
 
@@ -46,22 +48,32 @@ void BtClassicManager::begin() {
 }
 
 void BtClassicManager::setTarget(const char* btName, const char* btMac, const char* btPin) {
-    const bool changed = (btName && std::strcmp(targetName_, btName) != 0) ||
-                         (btMac && std::strcmp(targetMac_, btMac) != 0) ||
-                         (btPin && std::strcmp(targetPin_, btPin) != 0);
-    copyStr(targetName_, sizeof(targetName_), (btName && btName[0] != '\0') ? btName : "OBDII");
-    copyStr(targetMac_, sizeof(targetMac_), btMac ? btMac : "");
-    copyStr(targetPin_, sizeof(targetPin_), (btPin && btPin[0] != '\0') ? btPin : "1234");
+    const char* n = (btName && btName[0] != '\0') ? btName : "OBDII";
+    const char* m = btMac ? btMac : "";
+    const char* p = (btPin && btPin[0] != '\0') ? btPin : "1234";
+    bool changed = false;
+    portENTER_CRITICAL(&gBtMux);
+    changed = (std::strcmp(targetName_, n) != 0) ||
+              (std::strcmp(targetMac_, m) != 0) ||
+              (std::strcmp(targetPin_, p) != 0);
+    copyStr(targetName_, sizeof(targetName_), n);
+    copyStr(targetMac_, sizeof(targetMac_), m);
+    copyStr(targetPin_, sizeof(targetPin_), p);
     if (changed) {
         pinAttempt_ = 0;
-        requestReconnect();
+        reconnectRequested_ = true;
+        backoffMs_ = 2000u;
+        nextAttemptMs_ = 0;
     }
+    portEXIT_CRITICAL(&gBtMux);
 }
 
 void BtClassicManager::requestReconnect() {
+    portENTER_CRITICAL(&gBtMux);
     reconnectRequested_ = true;
     backoffMs_ = 2000u;
     nextAttemptMs_ = 0;
+    portEXIT_CRITICAL(&gBtMux);
 }
 
 const char* BtClassicManager::btStateStr() const {
@@ -100,21 +112,35 @@ void BtClassicManager::runConnectAttempt() {
         delay(100);
     }
 
-    const char* activePin = (pinAttempt_ % 2 == 0) ? targetPin_ : "0000";
+    char localName[33]{};
+    char localMac[18]{};
+    char localPin[9]{};
+    uint8_t localAttempt = 0;
+    portENTER_CRITICAL(&gBtMux);
+    copyStr(localName, sizeof(localName), targetName_);
+    copyStr(localMac, sizeof(localMac), targetMac_);
+    copyStr(localPin, sizeof(localPin), targetPin_);
+    localAttempt = pinAttempt_;
+    portEXIT_CRITICAL(&gBtMux);
+
+    const char* activePin = (localAttempt % 2 == 0) ? localPin : "0000";
     gSerialBt.setPin(activePin);
 
     bool ok = false;
     uint8_t mac[6]{};
-    if (parseMac(targetMac_, mac)) {
+    if (parseMac(localMac, mac)) {
         ok = gSerialBt.connect(mac);
         if (ok) {
-            copyStr(macStr_, sizeof(macStr_), targetMac_);
+            portENTER_CRITICAL(&gBtMux);
+            copyStr(macStr_, sizeof(macStr_), localMac);
+            portEXIT_CRITICAL(&gBtMux);
         }
     } else {
-        ok = gSerialBt.connect(targetName_);
+        ok = gSerialBt.connect(localName);
         if (!ok) {
             for (const char* alt : kFallbackNames) {
-                if (std::strcmp(alt, targetName_) == 0) continue;
+                if (reconnectRequested_) break;
+                if (std::strcmp(alt, localName) == 0) continue;
                 if (gSerialBt.connect(alt)) {
                     ok = true;
                     break;
@@ -124,6 +150,7 @@ void BtClassicManager::runConnectAttempt() {
     }
 
     connected_ = ok;
+    portENTER_CRITICAL(&gBtMux);
     if (ok) {
         backoffMs_ = 2000u;
     } else {
@@ -131,7 +158,10 @@ void BtClassicManager::runConnectAttempt() {
         if (backoffMs_ == 2000u) backoffMs_ = 5000u;
         else backoffMs_ = 10000u;
     }
-    nextAttemptMs_ = millis() + backoffMs_;
+    if (!reconnectRequested_) {
+        nextAttemptMs_ = millis() + backoffMs_;
+    }
+    portEXIT_CRITICAL(&gBtMux);
 }
 
 void BtClassicManager::update(uint32_t nowMs) {

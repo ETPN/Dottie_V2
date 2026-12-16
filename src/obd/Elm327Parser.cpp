@@ -48,6 +48,8 @@ ElmParseStatus sanitizeAndExtractBytes(const char* raw, uint8_t* outBytes, size_
 
     char hexChars[512]{};
     size_t hexCount = 0;
+    uint8_t firstServiceByte = 0;
+    size_t hexLineCount = 0;
 
     const char* p = upper;
     while (*p != '\0') {
@@ -103,7 +105,25 @@ ElmParseStatus sanitizeAndExtractBytes(const char* raw, uint8_t* outBytes, size_
                     !outIsCanMultiFrame && (lineHexNibbles == 4 || lineHexNibbles == 2) &&
                     (p[startIdx] == '0') && (lineEnd[0] != '\0');
                 if (allHexOrSpace && lineHexNibbles >= 2 && !isEchoedRequest) {
-                    for (size_t i = startIdx; i < effLen && hexCount + 1 < sizeof(hexChars); ++i) {
+                    size_t copyFrom = startIdx;
+                    if (!outIsCanMultiFrame && lineHexNibbles >= 4) {
+                        const int b0hi = hexNib(p[startIdx]);
+                        const int b0lo = hexNib(p[startIdx + 1]);
+                        if (b0hi >= 0 && b0lo >= 0) {
+                            const uint8_t svc = static_cast<uint8_t>((b0hi << 4) | b0lo);
+                            if (hexLineCount == 0) {
+                                firstServiceByte = svc;
+                            } else if ((firstServiceByte == 0x43u || firstServiceByte == 0x47u) && svc == firstServiceByte) {
+                                // Legacy ISO 9141 / KWP2000 repeats 0x43/0x47 on continuation lines
+                                copyFrom = startIdx + 2;
+                                while (copyFrom < effLen && (p[copyFrom] == ' ' || p[copyFrom] == '\t')) {
+                                    ++copyFrom;
+                                }
+                            }
+                        }
+                    }
+                    ++hexLineCount;
+                    for (size_t i = copyFrom; i < effLen && hexCount + 1 < sizeof(hexChars); ++i) {
                         if (p[i] != ' ' && p[i] != '\t') {
                             hexChars[hexCount++] = p[i];
                         }
