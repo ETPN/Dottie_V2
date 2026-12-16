@@ -540,11 +540,13 @@ def build_128_body() -> List[Tri]:
 def build_128_pcb_sled() -> List[Tri]:
     outer = ensure_ccw([
         (-16.8, -10.5), (16.8, -10.5),
-        (16.8, -2.2),   (22.5, -2.2),
-        (22.5, 2.2),    (17.5, 2.2),
+        (16.8, -2.95),  (22.85, -2.95),
+        (23.12, -1.80), (23.12, 1.80),
+        (22.85, 2.95),  (17.5, 2.95),
         (17.5, 8.8),    (-17.5, 8.8),
-        (-17.5, 2.2),   (-22.5, 2.2),
-        (-22.5, -2.2),  (-16.8, -2.2),
+        (-17.5, 2.95),  (-22.85, 2.95),
+        (-23.12, 1.80), (-23.12, -1.80),
+        (-22.85, -2.95), (-16.8, -2.95),
     ])
     esp_bay = ensure_cw([
         (-14.6, -8.2), (-14.6, 6.4),
@@ -840,14 +842,17 @@ def verify_fit_clearances() -> None:
     # 1. Sled perimeter vs body rails & screw bosses
     sled_pts = [
         (-16.8, -10.5), (16.8, -10.5),
-        (16.8, -2.2),   (22.5, -2.2),
-        (22.5, 2.2),    (17.5, 2.2),
+        (16.8, -2.95),  (22.85, -2.95),
+        (23.12, -1.80), (23.12, 1.80),
+        (22.85, 2.95),  (17.5, 2.95),
         (17.5, 8.8),    (-17.5, 8.8),
-        (-17.5, 2.2),   (-22.5, 2.2),
-        (-22.5, -2.2),  (-16.8, -2.2),
+        (-17.5, 2.95),  (-22.85, 2.95),
+        (-23.12, 1.80), (-23.12, -1.80),
+        (-22.85, -2.95), (-16.8, -2.95),
     ]
     min_sled_rail_clr = 1e9
     min_sled_boss_clr = 1e9
+    min_boss_zone_clr = 1e9
     for i in range(len(sled_pts)):
         x0, y0 = sled_pts[i]
         x1, y1 = sled_pts[(i + 1) % len(sled_pts)]
@@ -858,9 +863,14 @@ def verify_fit_clearances() -> None:
             rp = math.hypot(x, y)
             th = math.atan2(y, x)
             min_sled_rail_clr = min(min_sled_rail_clr, r_bore_with_rails(th) - rp)
-            min_sled_boss_clr = min(min_sled_boss_clr, r_screw_bosses(r_barrel_in, th, 5.2) - rp)
-    assert min_sled_rail_clr >= 0.50, f"Sled/rail clearance too tight: {min_sled_rail_clr:.3f}"
-    assert min_sled_boss_clr >= 0.50, f"Sled/boss clearance too tight: {min_sled_boss_clr:.3f}"
+            boss_clr = r_screw_bosses(r_barrel_in, th, 5.2) - rp
+            min_sled_boss_clr = min(min_sled_boss_clr, boss_clr)
+            for b_deg in BOLT_ANGLES_DEG:
+                if abs((math.degrees(th) - b_deg + 180.0) % 360.0 - 180.0) <= 13.0:
+                    min_boss_zone_clr = min(min_boss_zone_clr, boss_clr)
+    assert 0.18 <= min_sled_rail_clr <= 0.35, f"Sled/rail clearance out of snug range: {min_sled_rail_clr:.3f}"
+    assert min_sled_boss_clr >= 0.18, f"Sled/boss clearance too tight: {min_sled_boss_clr:.3f}"
+    assert min_boss_zone_clr >= 1.00, f"Sled/boss-zone clearance too tight: {min_boss_zone_clr:.3f}"
 
     # 2. Screw boss & cap counterbore wall margins
     pilot_inner_wall = (BOLT_R - PILOT_R) - (r_barrel_in - 5.2)

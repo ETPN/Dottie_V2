@@ -18,7 +18,7 @@ Modular automotive gauge shells for both supported Dottie hardware builds, plus 
 | File | Build | Dimensions (mm) | Purpose |
 | :--- | :--- | :--- | :--- |
 | `dottie_128_body.stl` | 1.28" ESP32 | `67.0 × 67.0 × 74.0` | Deep 52 mm barrel, `Ø 32.8` chamfered bezel, `Ø 39.4` keyhole display pocket + `29.0 × 27.8` 7-pin tab & Dupont wire relief bay, axial sled rails, 4× internal M3 screw bosses |
-| `dottie_128_pcb_sled.stl` | 1.28" ESP32 | `45.0 × 19.3 × 57.6` | Dual-deck carrier: lower bay for **ESP-WROOM-32**, upper mezzanine for **MPU6050**, **WWZMDiB SD**, **INMP441 / MAX4466 mic**, & **12 mm buzzer** |
+| `dottie_128_pcb_sled.stl` | 1.28" ESP32 | `46.2 × 19.3 × 57.6` | Dual-deck carrier: lower bay for **ESP-WROOM-32**, upper mezzanine for **MPU6050**, **WWZMDiB SD**, **INMP441 / MAX4466 mic**, & **12 mm buzzer** |
 | `dottie_128_rear_cap.stl` | 1.28" ESP32 | `51.7 × 51.7 × 9.5` | Flush 4-screw cap with 4× alignment tabs, USB cutout, MicroSD slot, `6.3×3.8 mm` MODE button socket (`3×6×5 mm` tact switch), `Ø 5.5 mm` UART/GPS pass-through, acoustic slots |
 | `dottie_185_body.stl` | 1.85" S3 | `58.6 × 58.6 × 38.4` | Compact stepped 52 mm shell: `Ø 45.8` bezel, `Ø 50.6` front PCB pocket, rear chamber for `20×30 mm` 8Ω 2W speaker, 4× internal M3 screw bosses |
 | `dottie_185_rear_cap.stl` | 1.85" S3 | `51.7 × 51.7 × 9.5` | Flush 4-screw cap with 4× alignment tabs, speaker acoustic grille, bottom USB-C slot, top `Ø 5.5 mm` UART/GPS pass-through |

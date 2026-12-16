@@ -28,7 +28,7 @@ pcb_pocket_depth = 4.4;
 
 // --- Dual-Deck Axial Sled ---
 sled_len         = 57.6;   // Snugly trapped behind rear cap alignment tabs
-sled_rail_w      = 45.0;   // 0.9mm radial clearance inside 46.8mm ID
+sled_rail_w      = 46.24;  // Snug ~0.25mm slip-fit inside 46.8mm ID / rail slots
 esp_w            = 29.0;   // ESP-WROOM-32 width
 deck_gap         = 15.5;   // Clearance above lower deck for ESP32 + headers
 
@@ -83,18 +83,18 @@ module dottie_128_body() {
             for (sx = [-1, 1]) {
                 hull() {
                     translate([sx * (barrel_id / 2 + 0.5), 0, 22.5]) {
-                        translate([-0.5, -5.4, 0]) cube([1.0, 2.2, 0.1]);
-                        translate([-0.5, 3.2, 0]) cube([1.0, 2.2, 0.1]);
+                        translate([-0.5, -5.63, 0]) cube([1.0, 2.2, 0.1]);
+                        translate([-0.5, 3.43, 0]) cube([1.0, 2.2, 0.1]);
                     }
                     translate([sx * (barrel_id / 2 - 2.2), 0, 24.7]) {
-                        translate([-1.5, -5.4, 0]) cube([3.0, 2.2, 0.1]);
-                        translate([-1.5, 3.2, 0]) cube([3.0, 2.2, 0.1]);
+                        translate([-1.5, -5.63, 0]) cube([3.0, 2.2, 0.1]);
+                        translate([-1.5, 3.43, 0]) cube([3.0, 2.2, 0.1]);
                     }
                 }
                 translate([sx * (barrel_id / 2 - 2.2), 0, 24.7]) {
-                    translate([-1.5, -5.4, 0])
+                    translate([-1.5, -5.63, 0])
                         cube([3.7, 2.2, rail_len]);
-                    translate([-1.5, 3.2, 0])
+                    translate([-1.5, 3.43, 0])
                         cube([3.7, 2.2, rail_len]);
                 }
             }
@@ -126,11 +126,13 @@ module dottie_128_pcb_sled() {
         difference() {
             polygon([
                 [-16.8, -10.5], [16.8, -10.5],
-                [16.8, -2.2],   [22.5, -2.2],
-                [22.5, 2.2],    [17.5, 2.2],
+                [16.8, -2.95],  [22.85, -2.95],
+                [23.12, -1.80], [23.12, 1.80],
+                [22.85, 2.95],  [17.5, 2.95],
                 [17.5, 8.8],    [-17.5, 8.8],
-                [-17.5, 2.2],   [-22.5, 2.2],
-                [-22.5, -2.2],  [-16.8, -2.2]
+                [-17.5, 2.95],  [-22.85, 2.95],
+                [-23.12, 1.80], [-23.12, -1.80],
+                [-22.85, -2.95], [-16.8, -2.95]
             ]);
             polygon([
                 [-14.6, -8.2], [-14.6, 6.4],
